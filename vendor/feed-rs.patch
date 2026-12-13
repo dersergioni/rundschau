@@ -1,0 +1,429 @@
+diff -ru a/parser/atom/mod.rs b/parser/atom/mod.rs
+--- a/parser/atom/mod.rs
++++ b/parser/atom/mod.rs
+@@ -2,7 +2,7 @@
+ use crate::model::{Category, Content, Entry, Feed, FeedType, Generator, Image, Link, Person, Text};
+ use crate::parser::util;
+ use crate::parser::util::if_some_then;
+-use crate::parser::{ParseErrorKind, ParseFeedError, ParseFeedResult};
++use crate::parser::ParseFeedResult;
+ use crate::parser::{Parser, common};
+ use crate::xml::{Element, NS};
+ use mediatype::{MediaTypeBuf, names};
+@@ -45,7 +45,7 @@
+ 
+             (NS::Atom, "subtitle") => feed.description = handle_text(child)?,
+ 
+-            (NS::Atom, "entry") => if_some_then(handle_entry(parser, child)?, |entry| feed.entries.push(entry)),
++            (NS::Atom, "entry") => if_some_then(handle_entry(parser, child)?, |entry| util::keep_entry(&mut feed.entries, entry)),
+ 
+             // Nothing required for unknown elements
+             _ => {}
+@@ -101,28 +101,14 @@
+ 
+     if let Some(src) = element.attr_value("src") {
+         // If the "src" attribute is present, the "type" attribute SHOULD be provided and MUST be a MIME media type, rather than "text", "html", or "xhtml".
+-        let mime = match &content_type {
+-            Some(ct) => ct.parse::<MediaTypeBuf>().map_err(|_| {
+-                ParseFeedError::ParseError(ParseErrorKind::UnknownMimeType {
+-                    position: element.buffer_pos,
+-                    mime: ct.into(),
+-                })
+-            })?,
+-            None => {
+-                // According to the spec the content type only SHOULD be provided.
+-                // Unfortunately `Content` has media type as required. So we treat a missing type as text/html as that is probably the most common. Not to mention that `body` will be `None` so we are just providing a content type for nothing.
+-                MediaTypeBuf::new(names::TEXT, names::HTML)
+-            }
+-        };
++        // According to the spec the content type only SHOULD be provided.
++        // Unfortunately `Content` has media type as required. So we treat a missing or unreadable type as text/html as that is probably the most common. Not to mention that `body` will be `None` so we are just providing a content type for nothing.
++        let mime = content_type
++            .as_deref()
++            .and_then(|ct| ct.parse::<MediaTypeBuf>().ok())
++            .unwrap_or_else(|| MediaTypeBuf::new(names::TEXT, names::HTML));
+ 
+-        if element.content_as_text().is_some() {
+-            // If the "src" attribute is present, atom:content MUST be empty.
+-            // `ParseFeedError` has no appropriate error type, so use `MissingContent` which is what would have been returned before support for `src` was added.
+-            return Err(ParseFeedError::ParseError(ParseErrorKind::MissingContent {
+-                position: element.buffer_pos,
+-                reference: "non-empty atom:content with src",
+-            }));
+-        }
++        // If the "src" attribute is present, atom:content MUST be empty. Content that is there all the same is left out.
+ 
+         let content = Content {
+             body: None,
+@@ -146,63 +132,35 @@
+     match content_type.as_deref() {
+         // Should be handled as a text element per "In the most common case, the type attribute is either text, html, xhtml, in which case the content element is defined identically to other text constructs"
+         Some("text") | Some("html") | Some("xhtml") | Some("text/html") | None => {
+-            let buffer_pos = element.buffer_pos;
+-            handle_text(element)?
+-                .map(|text| {
+-                    let mut content = Content::default();
+-                    content.body = Some(text.content);
+-                    content.content_type = text.content_type;
+-                    Some(content)
+-                })
+-                // The text is required for a text or HTML element
+-                .ok_or(ParseFeedError::ParseError(ParseErrorKind::MissingContent {
+-                    position: buffer_pos,
+-                    reference: "content.text",
+-                }))
++            Ok(handle_text(element)?.map(|text| {
++                let mut content = Content::default();
++                content.body = Some(text.content);
++                content.content_type = text.content_type;
++                content
++            }))
+         }
+ 
+         // XML per "Otherwise, if the type attribute ends in +xml or /xml, then an xml document of this type is contained inline."
+         Some(ct) if ct.ends_with(" +xml") || ct.ends_with("/xml") => {
+-            let buffer_pos = element.buffer_pos;
+-            handle_text(element)?
+-                .map(|body| {
+-                    let mut content = Content::default();
+-                    content.body = Some(body.content);
+-                    content.content_type = MediaTypeBuf::new(names::TEXT, names::XML);
+-                    Some(content)
+-                })
+-                // The XML is required for an XML content element
+-                .ok_or(ParseFeedError::ParseError(ParseErrorKind::MissingContent {
+-                    position: buffer_pos,
+-                    reference: "content.xml",
+-                }))
++            Ok(handle_text(element)?.map(|body| {
++                let mut content = Content::default();
++                content.body = Some(body.content);
++                content.content_type = MediaTypeBuf::new(names::TEXT, names::XML);
++                content
++            }))
+         }
+ 
+         // Escaped text per "Otherwise, if the type attribute starts with text, then an escaped document of this type is contained inline." and
+         // also handles base64 encoded document of the indicated mime type per "Otherwise, a base64 encoded document of the indicated media type is contained inline."
+         Some(ct) => {
+-            if let Ok(mime) = ct.parse::<MediaTypeBuf>() {
+-                element
+-                    .content_as_text()
+-                    .map(|body| {
+-                        let content = Content {
+-                            body: Some(body),
+-                            content_type: mime,
+-                            ..Default::default()
+-                        };
+-                        Some(content)
+-                    })
+-                    // The text is required for an inline text or base64 element
+-                    .ok_or(ParseFeedError::ParseError(ParseErrorKind::MissingContent {
+-                        position: element.buffer_pos,
+-                        reference: "content.inline",
+-                    }))
+-            } else {
+-                Err(ParseFeedError::ParseError(ParseErrorKind::UnknownMimeType {
+-                    position: element.buffer_pos,
+-                    mime: ct.into(),
+-                }))
+-            }
++            // Content of a type that cannot be read is left out, like content that is missing
++            Ok(ct.parse::<MediaTypeBuf>().ok().and_then(|mime| {
++                element.content_as_text().map(|body| Content {
++                    body: Some(body),
++                    content_type: mime,
++                    ..Default::default()
++                })
++            }))
+         }
+     }
+ }
+@@ -367,49 +325,41 @@
+     // Find type, defaulting to "text" if not present
+     let type_attr = element.attributes.iter().find(|a| &a.name == "type").map_or("text", |a| a.value.as_str());
+ 
+-    let position = element.buffer_pos;
+-    match type_attr {
+-        // Per https://www.rfc-editor.org/info/rfc4287/#section-3.1.1.1 , "text" type content is escaped, but we return it as literal markup given the prevalence of RSS content with markup in these fields
+-        // and we want to treat it the same across feed types
+-        "text" => {
+-            let s = element
+-                .content_as_literal_markup()?
+-                .ok_or(ParseFeedError::ParseError(ParseErrorKind::MissingContent { position, reference: "text" }))?;
++    // "xhtml" content is markup in the document itself. The other types hold text, which for "html" is an escaped fragment.
++    let content = if type_attr == "xhtml" {
++        element.content_as_markup()?
++    } else {
++        element.content_as_literal_markup()?
++    };
++    // An element without content is absent: one empty <subtitle> does not make the document less of a feed
++    let Some(content) = content else {
++        return Ok(None);
++    };
+ 
+-            let mut text = Text::new(s);
+-            text.content_type = MediaTypeBuf::new(names::TEXT, names::PLAIN);
+-            Ok(Some(text))
+-        }
+-        // Per https://www.rfc-editor.org/info/rfc4287/#section-3.1.1.2, "html" content must be escaped too, but the same rationale applies as above for "text"
++    let text = match type_attr {
++        // Per https://www.rfc-editor.org/info/rfc4287/#section-3.1.1.2, "html" content must be escaped, but we return it as literal markup given the prevalence of RSS content with markup in these fields
++        // and we want to treat it the same across feed types
+         "html" | "text/html" => {
+-            let s = element
+-                .content_as_literal_markup()?
+-                .ok_or(ParseFeedError::ParseError(ParseErrorKind::MissingContent { position, reference: "text" }))?;
+-
+-            let mut text = Text::new(s);
++            let mut text = Text::new(content);
+             text.content_type = MediaTypeBuf::new(names::TEXT, names::HTML);
+-            Ok(Some(text))
++            text
+         }
+         // Per https://www.rfc-editor.org/info/rfc4287/#section-3.1.1.3, "xhtml" content is represented as literal markup
+         "xhtml" => {
+-            let mut content = element
+-                .content_as_literal_markup()?
+-                .ok_or(ParseFeedError::ParseError(ParseErrorKind::MissingContent { position, reference: "text" }))?;
+-
+             // The Atom standard states that xhtml content should be wrapped in a <div> so if its present, we unwrap it
+-            content = unwrap_xhtml(content);
+-
+-            let mut text = Text::new(content);
++            let mut text = Text::new(unwrap_xhtml(content));
+             text.content_type = MediaTypeBuf::new(names::APPLICATION, names::XHTML);
+-            Ok(Some(text))
++            text
+         }
+-
+-        // Unknown content type
+-        _ => Err(ParseFeedError::ParseError(ParseErrorKind::UnknownMimeType {
+-            position,
+-            mime: type_attr.into(),
+-        })),
+-    }
++        // Per https://www.rfc-editor.org/info/rfc4287/#section-3.1.1.1, "text" content is escaped, and the same rationale applies as above for "html".
++        // A type that the standard does not name is read as text
++        _ => {
++            let mut text = Text::new(content);
++            text.content_type = MediaTypeBuf::new(names::TEXT, names::PLAIN);
++            text
++        }
++    };
++    Ok(Some(text))
+ }
+ 
+ // Unwrap xhtml content if it is contained within a <div> element
+diff -ru a/parser/json/mod.rs b/parser/json/mod.rs
+--- a/parser/json/mod.rs
++++ b/parser/json/mod.rs
+@@ -2,7 +2,7 @@
+ 
+ use crate::model::{Category, Content, Entry, Feed, FeedType, Image, Link, MediaContent, MediaObject, MediaObjectSource, MediaThumbnail, Person, Text};
+ use crate::parser::util::if_some_then;
+-use crate::parser::{ParseFeedError, ParseFeedResult, Parser};
++use crate::parser::{ENTRIES_KEPT, ParseFeedError, ParseFeedResult, Parser};
+ use mediatype::{MediaTypeBuf, names};
+ use url::Url;
+ 
+@@ -198,7 +198,54 @@
+     pub favicon: Option<String>,
+     pub author: Option<JsonAuthor>,
+     pub authors: Option<Vec<JsonAuthor>>,
++    #[serde(default, deserialize_with = "deserialize_items")]
+     pub items: Option<Vec<JsonItem>>,
++}
++
++// The first `ENTRIES_KEPT` items; the ones after them are read and dropped
++fn deserialize_items<'de, D>(deserializer: D) -> Result<Option<Vec<JsonItem>>, D::Error>
++where
++    D: serde::Deserializer<'de>,
++{
++    struct Items;
++
++    impl<'de> serde::de::Visitor<'de> for Items {
++        type Value = Option<Vec<JsonItem>>;
++
++        fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
++            formatter.write_str("a list of items")
++        }
++
++        fn visit_none<E>(self) -> Result<Self::Value, E> {
++            Ok(None)
++        }
++
++        fn visit_unit<E>(self) -> Result<Self::Value, E> {
++            Ok(None)
++        }
++
++        fn visit_some<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
++        where
++            D: serde::Deserializer<'de>,
++        {
++            deserializer.deserialize_seq(self)
++        }
++
++        fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
++        where
++            A: serde::de::SeqAccess<'de>,
++        {
++            let mut items = Vec::new();
++            while let Some(item) = seq.next_element::<JsonItem>()? {
++                if items.len() < ENTRIES_KEPT {
++                    items.push(item);
++                }
++            }
++            Ok(Some(items))
++        }
++    }
++
++    deserializer.deserialize_option(Items)
+ }
+ 
+ #[derive(Debug, Deserialize)]
+diff -ru a/parser/mod.rs b/parser/mod.rs
+--- a/parser/mod.rs
++++ b/parser/mod.rs
+@@ -224,6 +224,11 @@
+     }
+ }
+ 
++/// The most entries that a feed gives. The ones after them are read and
++/// dropped, so that a feed of millions of empty entries does not take all
++/// the memory.
++pub const ENTRIES_KEPT: usize = 5000;
++
+ /// Parses the provided source with the defaults
+ ///
+ /// Customisation of the parser (e.g. base URI, custom timestamp parsers etc. can be configured through the builder.
+diff -ru a/parser/rss/rss1/mod.rs b/parser/rss/rss1/mod.rs
+--- a/parser/rss/rss1/mod.rs
++++ b/parser/rss/rss1/mod.rs
+@@ -1,7 +1,7 @@
+ use std::io::BufRead;
+ 
+ use crate::model::{Content, Entry, Feed, FeedType, Image, Link, Person, Text};
+-use crate::parser::util::if_some_then;
++use crate::parser::util::{if_some_then, keep_entry};
+ use crate::parser::{ParseFeedResult, Parser, common, rss};
+ use crate::xml::{Element, NS};
+ 
+@@ -19,7 +19,7 @@
+ 
+             (NS::RSS, "image") => feed.logo = handle_image(child)?,
+ 
+-            (NS::RSS, "item") => if_some_then(handle_item(parser, child)?, |entry| feed.entries.push(entry)),
++            (NS::RSS, "item") => if_some_then(handle_item(parser, child)?, |entry| keep_entry(&mut feed.entries, entry)),
+ 
+             // Nothing required for unknown elements
+             _ => {}
+diff -ru a/parser/rss/rss2/mod.rs b/parser/rss/rss2/mod.rs
+--- a/parser/rss/rss2/mod.rs
++++ b/parser/rss/rss2/mod.rs
+@@ -65,7 +65,7 @@
+ 
+             (NS::RSS, "image") => feed.logo = handle_image(child)?,
+ 
+-            (NS::RSS, "item") => if_some_then(handle_item(parser, child)?, |item| feed.entries.push(item)),
++            (NS::RSS, "item") => if_some_then(handle_item(parser, child)?, |item| util::keep_entry(&mut feed.entries, item)),
+ 
+             (NS::Itunes, _) => handle_itunes_channel_element(child, &mut feed)?,
+ 
+diff -ru a/parser/util/mod.rs b/parser/util/mod.rs
+--- a/parser/util/mod.rs
++++ b/parser/util/mod.rs
+@@ -86,6 +86,13 @@
+ /// Pluggable ID (feed or entry) generator
+ pub(crate) type IdGenerator = dyn Fn(&[Link], &Option<Text>, Option<&str>) -> String + Send + Sync;
+ 
++/// Adds the entry to the feed while it has fewer than `ENTRIES_KEPT`.
++pub(crate) fn keep_entry(entries: &mut Vec<model::Entry>, entry: model::Entry) {
++    if entries.len() < super::ENTRIES_KEPT {
++        entries.push(entry);
++    }
++}
++
+ /// Simplifies the "if let ... = parse ... assign" block
+ pub(crate) fn if_some_then<T, F: FnOnce(T)>(v: Option<T>, func: F) {
+     if let Some(v) = v {
+diff -ru a/xml/mod.rs b/xml/mod.rs
+--- a/xml/mod.rs
++++ b/xml/mod.rs
+@@ -55,8 +55,9 @@
+         self.next_element_at_depth(1)
+     }
+ 
+-    /// Collects content (text, sub-elements, CDATA sections etc)
+-    fn content(&self, depth: u32) -> XmlResult<String> {
++    /// Collects content (text, sub-elements, CDATA sections etc).
++    /// With `markup` the result is read as markup, so the text between the sub-elements is escaped again as it was in the document.
++    fn content(&self, depth: u32, markup: bool) -> XmlResult<String> {
+         // Read nodes at the current depth or greater and append them to the buffer
+         let mut state = self.state.borrow_mut();
+         let mut current_depth = depth;
+@@ -83,7 +84,11 @@
+ 
+                     XmlEvent::Text(text) => {
+                         // Append text to the buffer
+-                        buffer.push_str(text);
++                        if markup {
++                            buffer.push_str(&quick_xml::escape::partial_escape(text));
++                        } else {
++                            buffer.push_str(text);
++                        }
+                     }
+ 
+                     XmlEvent::End { name, .. } => {
+@@ -353,18 +358,22 @@
+         }
+     }
+ 
+-    /// Returns the content (text, CDATA sections, mixed content, etc.) of this element with literal markup intact e.g. `&lt;` will be returned as `<`.
++    /// Returns the content (text, CDATA sections, mixed content, etc.) of this element as the document gives it once its XML escaping is resolved.
++    /// An escaped HTML fragment comes back as that fragment: `&lt;b&gt;` as `<b>`, and `&amp;lt;` as the text `&lt;`.
+     pub(crate) fn content_as_literal_markup(&self) -> XmlResult<Option<String>> {
+-        // Collect content at this level or lower.
+-        let content = self.source.content(self.depth + 1)?;
++        let content = self.source.content(self.depth + 1, false)?;
++        Ok(Some(content).filter(|content| !content.trim().is_empty()))
++    }
+ 
+-        // Convert to its unescaped form
+-        Ok(content_as_literal_markup(content))
++    /// Returns the sub-elements and the text of this element as markup, for content that is itself XML such as XHTML.
++    pub(crate) fn content_as_markup(&self) -> XmlResult<Option<String>> {
++        let content = self.source.content(self.depth + 1, true)?;
++        Ok(Some(content).filter(|content| !content.trim().is_empty()))
+     }
+ 
+     /// Collect the content (text or children) of this node and return it as a `String` otherwise `None`.
+     pub(crate) fn content_as_text(&self) -> Option<String> {
+-        self.source.content(self.depth + 1).ok().filter(|content| !content.is_empty())
++        self.source.content(self.depth + 1, false).ok().filter(|content| !content.is_empty())
+     }
+ 
+     /// Returns the namespace + tag name for this element
+@@ -571,22 +580,6 @@
+         buffer.push('"');
+     }
+     buffer.push('>');
+-}
+-
+-fn content_as_literal_markup(content: String) -> Option<String> {
+-    if content.trim().is_empty() {
+-        return None;
+-    };
+-
+-    // If the escaped "<" is present, we try to unescape it
+-    if content.contains("&lt;") {
+-        if let Ok(unescaped) = quick_xml::escape::unescape(&content) {
+-            return Some(unescaped.to_string());
+-        }
+-    }
+-
+-    // It wasn't escaped, or we couldn't unescape, so just return the original content
+-    Some(content.to_string())
+ }
+ 
+ #[cfg(test)]

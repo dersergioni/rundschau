@@ -1,0 +1,1130 @@
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/fonts/JetBrainsMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/fonts/JetBrainsMono-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f3f4f5, #15171a);
+  --ink: light-dark(#1c1f22, #e4e6e9);
+  --muted: light-dark(#5a5f66, #a0a5ac);
+  --line: light-dark(#a8acb1, #50555b);
+  --focus: light-dark(#044f67, #6aa9c4);
+  /* The one colour of the product. It marks the place where the reading stopped, and its tint what the reader has bookmarked. */
+  --place: light-dark(#739b6a, #88b17e);
+  --warn: light-dark(#b3261e, #f2867e);
+  --bookmarked: color-mix(in srgb, var(--place) 18%, var(--bg));
+  /* The height of the row with the name on a narrow screen, and of the bar. */
+  --top: 52px;
+  /* The height of a button and of a field. A finger needs more room than a pointer. */
+  --control: 36px;
+  /* The room between two controls side by side, so that two words read as two buttons. */
+  --apart: 24px;
+  --panel: 230px;
+  --column: 960px;
+}
+
+/* The page under the open menu stays where it is. */
+:root:has(#side.open) {
+  overflow: hidden;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  /* The page keeps its own place when rows are added above. */
+  overflow-anchor: none;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  font:
+    16px/1.5 "JetBrains Mono",
+    ui-monospace,
+    monospace;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+button,
+input,
+select {
+  min-height: var(--control);
+  font: inherit;
+  color: var(--ink);
+  background-color: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+/* A button is its word, and begins where the text beside it begins. */
+button {
+  padding: 0;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+/* The button that finishes the step. */
+.main {
+  padding: 0 14px;
+  color: var(--bg);
+  background-color: var(--ink);
+}
+
+/* The button that removes. */
+.away {
+  color: var(--warn);
+}
+
+button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.main:disabled {
+  color: var(--bg);
+  background-color: var(--muted);
+}
+
+/* A button with a sign in place of a word. */
+.icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  padding: 0;
+}
+
+.icon svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+/* A field is a line to write on. */
+input,
+select {
+  padding: 0 2px;
+  border-bottom: 1.5px solid var(--line);
+}
+
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+input:focus-visible,
+select:focus-visible {
+  outline: 0;
+  border-bottom-color: var(--ink);
+  box-shadow: 0 1px 0 var(--ink);
+}
+
+/* The arrow of a list is drawn here, so that the list looks the same in every browser. */
+select {
+  padding-right: 30px;
+  appearance: none;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--ink) 50%), linear-gradient(135deg, var(--ink) 50%, transparent 50%);
+  background-repeat: no-repeat;
+  background-position:
+    right 15px center,
+    right 10px center;
+  background-size: 5px 5px;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --control: 44px;
+  }
+
+  button {
+    min-width: 44px;
+  }
+
+  .icon {
+    width: 44px;
+  }
+}
+
+/* The head of the page: the row with the name, whose menu button opens the folders over the page. */
+#side {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--bg);
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--top);
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  margin-right: auto;
+  white-space: nowrap;
+  font-weight: 700;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.logo {
+  flex: none;
+  width: 32px;
+  height: 32px;
+}
+
+.logo .seen {
+  fill: var(--line);
+}
+
+.logo .waits {
+  fill: var(--ink);
+}
+
+.logo .place {
+  fill: var(--place);
+}
+
+/* The full stop of the name. */
+.stop {
+  display: inline-block;
+  width: 0.2em;
+  height: 0.2em;
+  margin-left: 0.06em;
+  border-radius: 50%;
+  background: var(--place);
+}
+
+/* Shown on a wide screen, where there is a side panel to hide. */
+#panel-button {
+  display: none;
+}
+
+#panel-button .column {
+  stroke: none;
+}
+
+#panel-button[aria-pressed="true"] .column {
+  fill: currentColor;
+}
+
+#menu-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 10px;
+}
+
+#menu-button[aria-expanded="true"] {
+  color: var(--bg);
+  background-color: var(--ink);
+}
+
+#here {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bars {
+  display: grid;
+  flex: none;
+  gap: 3px;
+}
+
+.bars i {
+  display: block;
+  width: 16px;
+  height: 2px;
+  background: currentColor;
+}
+
+#menu {
+  position: fixed;
+  inset: var(--top) 0 0;
+  display: none;
+  flex-direction: column;
+  gap: 18px;
+  padding: 12px 16px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--bg);
+}
+
+#side.open #menu {
+  display: flex;
+}
+
+#folders {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+
+#folders nav {
+  display: grid;
+  gap: 2px;
+  justify-self: stretch;
+}
+
+/* The folders while the reader changes them. */
+.edit {
+  display: grid;
+  gap: 2px;
+  justify-self: stretch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.edit li {
+  display: grid;
+  gap: 6px;
+}
+
+.edit li:has(input, p) {
+  padding-block: 6px;
+}
+
+.edit p {
+  margin: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.edit input,
+.row input {
+  width: 100%;
+  min-width: 0;
+}
+
+.pick {
+  min-height: 0;
+  padding: 4px 10px;
+  font-size: inherit;
+  font-weight: 400;
+  color: var(--muted);
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* What stands in the column of folders begins where their names begin. */
+.edit li:has(input, p),
+#folders > form {
+  padding-inline: 8px;
+}
+
+#folders > button {
+  margin-left: 10px;
+}
+
+#folders > .main {
+  margin-left: 8px;
+}
+
+/* The tags under the folders. */
+#tags,
+#tags nav {
+  display: grid;
+  gap: 2px;
+}
+
+#tags:empty {
+  display: none;
+}
+
+#tags h2 {
+  margin: 0 0 4px;
+  padding-inline: 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.row {
+  display: flex;
+  gap: var(--apart);
+  justify-self: stretch;
+}
+
+#menu a {
+  padding: 4px 10px;
+  color: var(--muted);
+  text-decoration: none;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+#menu a[aria-current] {
+  font-weight: 700;
+  color: var(--bg);
+  background: var(--ink);
+}
+
+.foot {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+  margin-top: auto;
+}
+
+#theme {
+  margin-top: 6px;
+}
+
+/* The version and the commit that the server is built from. */
+.build {
+  margin: 6px 0 0;
+  padding-inline: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+#menu .build a {
+  padding: 0;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+#theme svg {
+  stroke-linecap: round;
+}
+
+#theme .half {
+  fill: currentColor;
+  stroke: none;
+}
+
+/* The sign of the theme that is chosen: the half circle unless it is light or dark. */
+#theme :is(.light, .dark),
+:root:is([data-theme="light"], [data-theme="dark"]) #theme .auto {
+  display: none;
+}
+
+:root[data-theme="light"] #theme .light,
+:root[data-theme="dark"] #theme .dark {
+  display: inline;
+}
+
+#view {
+  max-width: var(--column);
+  margin-inline: auto;
+}
+
+/* What takes the focus comes to stand clear of the head and the bar. */
+#main :is(a, button, input, select, [tabindex]) {
+  scroll-margin-top: calc(2 * var(--top) + 8px);
+}
+
+#bar {
+  position: sticky;
+  top: var(--top);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--top);
+  padding: 8px 16px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+
+#bar:has(#tools:empty) {
+  display: none;
+}
+
+/*
+ * The button of the menu tells the name of the view. Where the bar shows it,
+ * it is as high as a button, so that the bar has one height with tools and
+ * without.
+ */
+#title {
+  display: none;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: inherit;
+  line-height: var(--control);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#tools {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0 var(--apart);
+}
+
+/* The look of the timeline stands apart from what the reader does in it. */
+.looks {
+  display: flex;
+  align-items: center;
+  margin-right: auto;
+}
+
+.looks .frame {
+  stroke-linejoin: miter;
+}
+
+.looks [aria-pressed="true"] .frame {
+  fill: currentColor;
+}
+
+.for-all {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/*
+ * "Undo" and "Read from here" share one place, as wide as the wider of them.
+ * That place and "Skip to newest" stay when their buttons go, so that the
+ * bar keeps its lines.
+ */
+.back {
+  display: grid;
+  justify-items: end;
+}
+
+.back > * {
+  grid-area: 1 / 1;
+}
+
+.back > [hidden],
+.newest[hidden] {
+  display: block;
+  visibility: hidden;
+}
+
+@media (pointer: coarse) {
+  #menu a,
+  .pick {
+    padding-block: 10px;
+  }
+}
+
+@media (min-width: 730px) {
+  #panel-button {
+    display: grid;
+  }
+
+  /* A wide screen has no menu: its folders are in the side panel. */
+  #menu-button {
+    display: none;
+  }
+
+  /*
+   * The head is one row across the screen, the panel shown or hidden: the
+   * name and the button above the panel's place, then the title of the view
+   * and its tools, which end where the cards end. The line under it reaches
+   * both edges of the screen.
+   */
+  :root:not([data-door]) {
+    #side {
+      border-right: 1px solid transparent;
+    }
+
+    /* As high as the bar of the view, so that their lines meet. */
+    .top {
+      height: auto;
+      padding-block: 8px;
+    }
+
+    #view {
+      max-width: none;
+      margin: 0;
+    }
+
+    #main,
+    #status {
+      max-width: var(--column);
+    }
+
+    #bar,
+    #bar:has(#tools:empty) {
+      top: 0;
+      display: flex;
+      padding-right: calc(100% - min(100%, var(--column)) + 16px);
+    }
+
+    #title {
+      display: block;
+    }
+
+    /* Here the bar stands alone at the top edge. */
+    #main :is(a, button, input, select, [tabindex]) {
+      scroll-margin-top: calc(var(--top) + 8px);
+    }
+
+    /* The tools take the room that they need, and a long title gives way. */
+    #tools {
+      flex: 1 0 auto;
+    }
+  }
+
+  /* The folders are in a panel at the side, unless the reader has hidden it. */
+  :root:not([data-panel="hidden"], [data-door]) {
+    body {
+      display: grid;
+      grid-template-columns: var(--panel) minmax(0, 1fr);
+    }
+
+    #side {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      align-self: start;
+      height: 100dvh;
+      padding-bottom: 14px;
+      overflow-y: auto;
+      border-right-color: var(--line);
+    }
+
+    #menu {
+      position: static;
+      display: flex;
+      flex: 1;
+      padding: 0 16px;
+      overflow: visible;
+    }
+  }
+
+  /* With the panel hidden the view takes the width of the screen, its cards in the middle. */
+  :root[data-panel="hidden"]:not([data-door]) {
+    #side {
+      position: fixed;
+      left: 0;
+      width: var(--panel);
+      background: none;
+    }
+
+    /* The line under the head is the bar's, across the screen. */
+    .top {
+      border-bottom-color: transparent;
+    }
+
+    #menu {
+      display: none;
+    }
+
+    #main,
+    #status {
+      margin-inline: auto;
+    }
+
+    #bar,
+    #bar:has(#tools:empty) {
+      padding-left: calc(var(--panel) + 16px);
+      padding-right: calc((100% - min(100%, var(--column))) / 2 + 16px);
+    }
+  }
+}
+
+.cards {
+  list-style: none;
+  margin: 0;
+  padding: 0 16px;
+}
+
+.card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.card.seen {
+  color: var(--muted);
+}
+
+.headline {
+  display: block;
+  /* Whole pixels, so that the lines between the cards stay sharp. */
+  line-height: 22px;
+  color: inherit;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.discussion {
+  color: inherit;
+}
+
+/* A finger gets more of the link than its line. */
+@media (pointer: coarse) {
+  .discussion {
+    margin: -12px -8px;
+    padding: 12px 8px;
+  }
+}
+
+/*
+ * The look with pictures: tiles, as many in a row as the screen has room
+ * for, and it takes more of a wide screen than a list of rows does.
+ */
+:root:has(.tiles) {
+  --column: 1296px;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 264px), 1fr));
+  column-gap: 16px;
+}
+
+.card.pictures {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 0;
+  border: 0;
+  container-type: inline-size;
+}
+
+/*
+ * The place of the picture has its size from the start, so that a picture
+ * that arrives moves nothing: 16 to 9, in whole pixels, as the lines of
+ * text are, so that a line of tiles ends on a pixel.
+ */
+.media {
+  height: round(56.25cqi, 1px);
+  overflow: hidden;
+  background: color-mix(in srgb, var(--line) 30%, transparent);
+  border-radius: 8px;
+}
+
+.media a,
+.picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.picture {
+  object-fit: cover;
+}
+
+.card.seen .picture {
+  opacity: 0.5;
+}
+
+/* The description of an entry without a picture, in the place of the picture. */
+.about {
+  display: -webkit-box;
+  margin: 0;
+  padding: 12px 14px 0;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+}
+
+.pictures .headline {
+  display: -webkit-box;
+  overflow: hidden;
+  font-weight: 700;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+/* The source and the bookmark stand at the lower edge of the tile, whatever the headline takes. */
+.base {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: auto;
+}
+
+.base .meta {
+  flex: 1;
+  min-width: 0;
+}
+
+/* A bookmarked entry of a timeline stands out as a whole. */
+.cards:not(.bookmarks) > .bookmarked {
+  position: relative;
+  isolation: isolate;
+}
+
+.cards:not(.bookmarks) > .bookmarked::before {
+  position: absolute;
+  inset: 0 -8px;
+  z-index: -1;
+  content: "";
+  background: var(--bookmarked);
+}
+
+.cards:not(.bookmarks) > .pictures.bookmarked::before {
+  inset: 6px -8px;
+  border-radius: 14px;
+}
+
+.bookmark {
+  color: var(--muted);
+}
+
+.bookmark[aria-pressed="true"] {
+  color: var(--ink);
+}
+
+.bookmark[aria-pressed="true"] svg {
+  fill: currentColor;
+}
+
+.mark {
+  /* Covers the border of the card above. */
+  height: 3px;
+  margin-top: -1px;
+  background: var(--place);
+}
+
+.tiles .mark {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.end {
+  margin: 0;
+  padding: 24px 16px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.end a {
+  color: var(--ink);
+}
+
+/* Shown under the view while the server does not answer, and kept in sight at the lower edge of the screen. */
+#status {
+  position: sticky;
+  bottom: 0;
+  margin: 0;
+  padding: 8px 16px;
+  font-size: 14px;
+  color: var(--warn);
+  text-align: center;
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+}
+
+/* A device that is not signed in sees the name of the product and the door, and nothing of a reader. */
+:root[data-door] :is(#panel-button, #menu-button, #menu, #bar) {
+  display: none;
+}
+
+/* The door is one narrow column in the middle of the screen, with the name at its top. */
+:root[data-door] {
+  body {
+    max-width: 452px;
+    margin-inline: auto;
+  }
+
+  .top {
+    border-bottom: 0;
+  }
+}
+
+@media (min-width: 730px) and (min-height: 600px) {
+  :root[data-door] body {
+    padding-top: 12vh;
+  }
+}
+
+.door h1 {
+  margin: 8px 0 16px;
+  font-size: inherit;
+}
+
+.sources,
+.account,
+.door {
+  padding: 16px;
+}
+
+.sources ul,
+.account ul {
+  list-style: none;
+  margin: 0 0 24px;
+  padding: 0;
+}
+
+.account form,
+.door form {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  max-width: 420px;
+}
+
+.account form input,
+.door input {
+  justify-self: stretch;
+}
+
+.account form .main,
+.door .main {
+  margin-top: 8px;
+}
+
+.account p,
+.door p {
+  margin: 0;
+}
+
+/* The link that the owner has made, with the button that copies it. */
+.account section div > p {
+  margin-top: 16px;
+}
+
+.add,
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.add input,
+.search input {
+  flex: 1;
+  min-width: 0;
+}
+
+.search {
+  padding: 16px 16px 8px;
+}
+
+/* A long folder name leaves the address field its room. */
+.add select {
+  min-width: 0;
+  max-width: 40%;
+}
+
+/* The feeds found at the address, between the field and the list of sources. */
+.found ul {
+  margin-bottom: 8px;
+}
+
+.found .main {
+  margin-top: 6px;
+}
+
+.found strong {
+  overflow-wrap: anywhere;
+}
+
+.latest {
+  color: var(--ink);
+}
+
+.heading {
+  margin: 24px 0 4px;
+  font-size: inherit;
+}
+
+.item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.item > * {
+  max-width: 100%;
+}
+
+.item p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The title of a source. A press on it opens the source for a change. */
+.name {
+  min-height: 0;
+  font-size: inherit;
+  font-weight: 400;
+  line-height: 22px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.item .title {
+  width: min(420px, 100%);
+  margin-bottom: 4px;
+}
+
+.item .row {
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.item select {
+  min-width: 0;
+}
+
+/* The tags of the reader as switches of the picked source, the ones that it carries filled, and the field that adds one. */
+.item .tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  justify-self: stretch;
+  margin-top: 6px;
+}
+
+.switches {
+  display: contents;
+}
+
+.tags [aria-pressed] {
+  padding: 0 10px;
+  font-weight: 400;
+  color: var(--muted);
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.tags [aria-pressed="true"] {
+  font-weight: 700;
+  color: var(--bg);
+  background-color: var(--ink);
+}
+
+.item .tags form {
+  flex: 1 0 240px;
+  flex-wrap: nowrap;
+  align-items: center;
+  margin: 0;
+}
+
+.address,
+.failing {
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The picked source and a feed that was found show them in full. */
+.found .address,
+.picked .address,
+.picked .failing {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  /* The name of a source has the same room above and below however many lines it takes; with one line it is as high as a button. */
+  .name {
+    padding-block: 11px;
+  }
+
+  .exchange a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
+.failing,
+.note {
+  color: var(--warn);
+}
+
+/* The OPML file of the sources, a link that downloads it and a button that takes one in, and the line of the Shorts. */
+.exchange {
+  display: flex;
+  align-items: center;
+  gap: var(--apart);
+}
+
+.exchange a {
+  font-size: 14px;
+  font-weight: 700;
+  color: inherit;
+  text-decoration: none;
+}
+
+.health,
+.told {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* An empty line takes no room, and stays on the page for a screen reader to notice what comes into it. */
+.note:empty,
+.told:empty {
+  position: absolute;
+}
+
+@media (max-width: 729.98px) {
+  .add {
+    flex-wrap: wrap;
+  }
+
+  .add input {
+    flex-basis: 100%;
+  }
+}

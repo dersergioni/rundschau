@@ -1,0 +1,90 @@
+# Functions
+
+rundschau, German for a review of the news, is a program for reading feeds. It runs on the server of its owner, for the owner and the few readers whom the owner invites. A feed is the file in which a site lists its latest entries, each with a headline, a link, a date and a short description. RSS and Atom are its formats. The reader subscribes to feeds, and each subscribed feed is a source. The entries of the sources appear as cards in a timeline on a web page, in an ordinary browser tab on Mac, iPhone and iPad.
+
+It is not a public service: nobody signs up, and every choice here serves the one who reads. It has few functions, and each has to work well: the page is fast and strict in look, with nothing decorative. How it is built is in `02 Architecture.md`.
+
+## Look
+
+- The page carries the name rundschau and its logo. The logo is a circle, for rund, parted by a horizon, for Schau. The horizon is the line of the reading position: grey above it for what is seen, black below it for what waits.
+- The product has one colour, a green. It marks the reading position, in the logo and in a timeline, and a tint of it lies under a bookmarked entry.
+- The interface is in English.
+- The page is light or dark with the setting of the device, until the reader chooses one of the two on the page.
+- The page is laid out for a Mac, an iPad and an iPhone, the last two both upright and on their side.
+- The folders stand in a column in a side panel, and the tags under them. On a narrow screen a button opens the panel over the page. On a wide screen one button hides the panel and brings it back. The button, the name and the title of the view stay in their places, and the choice is kept.
+- The side panel ends with a small line: the version and the commit that the server is built from, linked to that commit on GitHub.
+- A field is a line to write on, and a button is its word, without boxes. The button that finishes a step is filled, and the one that removes is red.
+- The look is of one family with Haus of Chords, the chord reference of the same author: its typeface, its colours and its strict grid.
+
+## Reading
+
+- There are two kinds of view: the common timeline of all sources and the timeline of one folder.
+- A tag in the side panel narrows the timeline on the screen to the sources that carry it, and the title names both, as "Music · YouTube". From another view it narrows the common timeline. The tag stays while the reader goes from folder to folder, until a second press on it takes it away.
+- The Shorts of YouTube stay out of the timelines until the reader shows them on the page of the sources. The search finds them either way.
+- A timeline shows each entry as a card.
+- A timeline is chronological, with no ranking and no unread counters.
+- It opens at the reading position, the border between the seen and the unseen entries, and reads forward in time.
+- An entry becomes seen when its card scrolls past the top edge of the screen. When the end of the timeline is on the screen, every entry on the screen is seen. Opening the article does not mark it.
+- Seen marks are shared by all devices and all views: an entry seen in the timeline of a folder is seen in the common timeline too.
+- Seen entries stay above the reading position, dimmed, in the order in which they were seen. Scrolling up rewinds through them.
+- A line marks the place where the reader stopped the last time, and the timeline opens with the last seen entries above it.
+- Scrolling up changes no mark. After scrolling back the reader can press "read from here", which returns to unseen every entry below the top edge of the screen.
+- A "skip to newest" button, shown while the view has unseen entries, marks the whole backlog of the view as seen. The skipped entries stay above the reading position like any seen entry. The press can be undone until the next entry is seen. Above the reading position "read from here" takes the place of the undo button.
+- A timeline without entries says so and links to the page of the sources.
+
+## Cards
+
+- A click opens the article on its own site, in a new tab.
+- A timeline has two looks. The compact one is a list, with the headline in full and the source and the time under it. The one with pictures is a grid of tiles, as many in a line as the screen has room for. A tile shows the picture of the entry above the headline, the source and the time. The picture is the one that the feed gives, else, also when that one is not there, the one that the page of the article names for a link to it. An entry without a picture has the beginning of its description in the place of the picture. That place has its size before the picture arrives, so a picture that comes moves nothing.
+- The reader chooses the look for each view with a switch above the timeline, on each device separately. After a change of the look a small button beside the switch gives it to all views. A view that the reader has not set has the look that was last given to all, the compact one at first.
+- The server downloads a picture when a page first shows it, makes it small and keeps it. It asks the page of an article for its picture at that moment too, once. The sites hear from the server and never from the reader's device.
+- An entry from a discussion site such as Lobsters or Hacker News is one card with two links, to the article and to the discussion. What such a feed puts in the place of a description is about the discussion and is not shown.
+- An entry can be bookmarked on its card, and the bookmarks make a list of their own, the last bookmarked first. In a timeline a bookmarked entry stands out as a whole. A bookmark stays when its source is removed.
+- Search covers the headlines of every stored entry of the sources that the reader has or had, and no entry is ever deleted. A headline is found when it has every word of the search, in any form of the word: "выборы" finds "выборов" as well. What is found stands with the newest first, and the search marks nothing as seen.
+
+## Sources
+
+- A source is added by the address of its site, and rundschau finds the feeds of that site itself. The address of a feed is taken as well.
+- Each feed found is shown with its origin (the address itself, declared by the site, or found at a common address), its kind (articles, section, or comments), posts per week, the date of the last post and the three latest headlines. The reader adds the ones wanted, each into the folder that is chosen.
+- A new source brings into the timeline, as unseen, its entries published in the 24 hours before it was added. Its older entries are kept for the search only.
+- The title of a source comes from its feed, and the reader can change it.
+- The sources leave with their folders and tags as an OPML file, the format in which feed readers pass on their sources, and the sources of such a file come in. Each goes into the folder of its name, which is made when the reader has none, and one outside folders goes into the default folder. A new source keeps the title and the tags that the file gives it, and its entries come with the next round of fetching. A source that the reader has already stays as it is.
+- In the list of sources the reader picks a source to change its title, its folder or its tags, or to remove it. A source is removed only after the reader has confirmed it.
+- Every source is in exactly one folder. A source added without a folder goes into the default folder, which always exists. When a folder is removed, its sources move to the default folder.
+- The reader creates, renames and removes folders in the side panel and puts them in an order of the reader's own. A new folder comes last. A folder is removed only after the reader has confirmed it. The changing ends with "Done", or when the reader goes to another view.
+- A source can carry any number of tags, names that cross the folders. The picked source shows every tag of the reader as a switch, and a field gives it a new one. A tag is there while a source carries it.
+- The list of sources shows for each the date of its last entry and, when fetching has failed for more than a day, the error. It also shows when the last round of fetching and the last backup succeeded.
+- A removed source is no longer fetched. Its seen entries stay above the reading position, and its unseen entries are kept for the search only. A source that is added again takes up its old entries, and the unseen ones return to the timeline as for a new source.
+
+| Site type                      | State                                                  |
+| ------------------------------ | ------------------------------------------------------ |
+| Sites and blogs with a feed    | supported                                              |
+| YouTube channels               | supported                                              |
+| Reddit                         | deferred: Reddit closed its RSS feeds in November 2026 |
+| X, Instagram                   | deferred: no feeds                                     |
+| Telegram channels, newsletters | not needed                                             |
+
+## Readers
+
+- Each reader has sources, folders, a timeline with its seen marks, and bookmarks of their own, and sees nothing of another reader.
+- A reader signs in with a name and a password, once on each device. Names that differ only in the case of their letters are one name. The device stays signed in while it is used, and for 90 days after its last use.
+- On the account page a reader changes the password, which signs the other devices out, sees the devices that are signed in, and signs out one of them or all.
+- The server has an owner, its first reader. The owner invites a reader with a link that holds once, for a week, and the new reader chooses a name and a password there. There is no other way in.
+- The owner gives a reader who has forgotten the password a link for a new one, and removes a reader with all that is theirs.
+
+## Left out
+
+- A built-in article reader
+- Summaries
+- A native app
+
+## Not built yet
+
+- A paywall mark, which the reader gives a source by hand and the cards of the source show
+- Hide rules, each of which keeps out the entries whose headline contains a given word
+- One card for the entries of several sources about the same event
+
+## Open questions
+
+- Feeds for sites that have none, through RSSHub or a similar service
+- How a hide rule treats word forms, and whether removing a rule brings its entries back

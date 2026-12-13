@@ -1,0 +1,91 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "./reader.js";
+
+const bookmark = (page: Page, headline: string) =>
+  page.locator(".card").filter({ hasText: headline }).getByRole("button", { name: "Bookmark" });
+
+test("a bookmarked entry stands in the list of bookmarks until its bookmark goes", async ({ page, reader }) => {
+  reader.entries(reader.source("News"), 5);
+  await page.goto(reader.url);
+  await bookmark(page, "News 2").click();
+  await bookmark(page, "News 4").click();
+  await expect(bookmark(page, "News 4")).toHaveAttribute("aria-pressed", "true");
+
+  // The entry is marked as a whole, in the other look as well.
+  const marked = page.locator(".card.bookmarked .headline");
+  await expect(marked).toHaveText(["News 2", "News 4"]);
+  const look = page.getByRole("button", { name: "Pictures" });
+  await look.click();
+  await expect(page.locator(".card.pictures")).toHaveCount(5);
+  await expect(marked).toHaveText(["News 2", "News 4"]);
+  await look.click();
+
+  await page.getByRole("link", { name: "Bookmarks" }).click();
+  await expect(page).toHaveTitle("Bookmarks - rundschau");
+  await expect(page.locator(".card .headline")).toHaveText(["News 4", "News 2"]);
+
+  await bookmark(page, "News 4").click();
+  await expect(bookmark(page, "News 4")).toHaveAttribute("aria-pressed", "false");
+  await page.reload();
+  await expect(page.locator(".card .headline")).toHaveText(["News 2"]);
+
+  await page.getByRole("link", { name: "All", exact: true }).click();
+  await expect(bookmark(page, "News 2")).toHaveAttribute("aria-pressed", "true");
+  await expect(bookmark(page, "News 4")).toHaveAttribute("aria-pressed", "false");
+});
+
+test("an entry that is discussed elsewhere has a link to the discussion", async ({ page, reader }) => {
+  reader.entries(reader.source("News"), 1);
+  const lobsters = reader.source("Lobsters");
+  reader.entries(lobsters, 2);
+  reader.discussed(lobsters);
+  await page.goto(reader.url);
+  const card = (headline: string) => page.locator(".card").filter({ hasText: headline });
+  await expect(card("News 1").locator(".meta")).toHaveText(/^News · [^·]+$/);
+  await expect(card("News 1").getByRole("link")).toHaveCount(1);
+
+  const comments = card("Lobsters 2").getByRole("link", { name: "comments" });
+  await expect(card("Lobsters 2").locator(".meta")).toHaveText(/^Lobsters · [^·]+ · comments$/);
+  await expect(comments).toHaveAttribute("href", "https://example.net/discussion/2");
+  await expect(comments).toHaveAttribute("target", "_blank");
+  await expect(card("Lobsters 2").locator(".headline")).toHaveAttribute("href", "https://example.org/2");
+
+  // In the list of bookmarks as well.
+  await card("Lobsters 2").getByRole("button", { name: "Bookmark" }).click();
+  await page.getByRole("link", { name: "Bookmarks" }).click();
+  await expect(card("Lobsters 2").getByRole("link", { name: "comments" })).toBeVisible();
+});
+
+test("an entry whose bookmark is on its way stands in the list already", async ({ page, reader }) => {
+  reader.entries(reader.source("News"), 2);
+  await page.goto(reader.url);
+  await page.route("**/bookmark", async (route) => {
+    await new Promise((done) => setTimeout(done, 400));
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Bookmark" }).first().click();
+  await page.getByRole("link", { name: "Bookmarks" }).click();
+  await expect(page.locator(".card")).toHaveCount(1);
+});
+
+test("a reader without bookmarks is told so", async ({ page, reader }) => {
+  await page.goto(`${reader.url}/bookmarks`);
+  await expect(page.locator(".end")).toHaveText("No bookmarks");
+});
+
+test("a list that the server did not give comes when the server answers again", async ({ page, reader }) => {
+  reader.entries(reader.source("News"), 5);
+  await page.goto(reader.url);
+  await bookmark(page, "News 2").click();
+  await expect(bookmark(page, "News 2")).toHaveAttribute("aria-pressed", "true");
+
+  // The server fails, which is no answer either.
+  await page.route("**/api/bookmarks", (route) => route.fulfill({ status: 503 }));
+  await page.getByRole("link", { name: "Bookmarks" }).click();
+  await expect(page.getByRole("status")).toBeVisible();
+  await expect(page.locator(".card")).toHaveCount(0);
+
+  await page.unroute("**/api/bookmarks");
+  await expect(page.locator(".card .headline")).toHaveText(["News 2"], { timeout: 15_000 });
+  await expect(page.getByRole("status")).toBeHidden();
+});

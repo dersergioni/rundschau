@@ -1,0 +1,511 @@
+import type { Page } from "@playwright/test";
+import { Reader, expect, test } from "./reader.js";
+
+/** A source "News" with 30 seen and 60 unseen entries. */
+function news(reader: Reader): void {
+  reader.entries(reader.source("News"), 90, 30);
+}
+
+const card = (page: Page, headline: string) => page.locator(".card").filter({ hasText: new RegExp(`^${headline}\\D`) });
+
+/** How far the top of the card is below the bar, in pixels. */
+async function belowBar(page: Page, headline: string): Promise<number> {
+  const top = (await card(page, headline).boundingBox())!.y;
+  const bar = (await page.locator("#bar").boundingBox())!;
+  return top - (bar.y + bar.height);
+}
+
+/**
+ * Turns the wheel with the pointer over the cards, as a reader does, until
+ * `distance` is gone. The wheel does not wait for the scrolling, which some
+ * browsers do smoothly.
+ */
+async function wheelBy(page: Page, distance: () => Promise<number>): Promise<void> {
+  const cards = (await page.locator("#main").boundingBox())!;
+  await page.mouse.move(cards.x + cards.width / 2, 400);
+  await expect(async () => {
+    await page.mouse.wheel(0, await distance());
+    await expect.poll(async () => Math.abs(await distance()), { timeout: 1000 }).toBeLessThan(1);
+  }).toPass();
+}
+
+/** Scrolls until the card stands at the top edge. */
+const scrollTo = (page: Page, headline: string) => wheelBy(page, () => belowBar(page, headline));
+
+test("the timeline opens where the reader stopped", async ({ page, reader }) => {
+  news(reader);
+  await page.goto(reader.url);
+  await expect(page.locator(".card.seen")).toHaveCount(30);
+  await expect(page.locator(".card:not(.seen)")).toHaveCount(60);
+
+  // The last two seen entries are in sight above the border, and the line marks it.
+  expect(Math.abs(await belowBar(page, "News 29"))).toBeLessThan(2);
+  await expect(page.locator(".mark + .card .headline")).toHaveText("News 31");
+  await expect(card(page, "News 31")).toBeInViewport();
+});
+
+test("a card that scrolls past the top edge is seen, here and on the server", async ({ page, reader }) => {
+  news(reader);
+  await page.goto(reader.url);
+  await expect(card(page, "News 31")).toBeInViewport();
+
+  await scrollTo(page, "News 41");
+  await expect(card(page, "News 40")).toHaveClass(/seen/);
+  await expect(card(page, "News 41")).not.toHaveClass(/seen/);
+  await expect.poll(async () => (await reader.unseen())[0]).toBe("News 41");
+
+  await page.reload();
+  expect(Math.abs(await belowBar(page, "News 39"))).toBeLessThan(2);
+});
+
+test("the card at the top edge stays there when the side panel goes and comes", async ({ page, reader }) => {
+  const title = "A source with a headline long enough to take two lines beside the side panel";
+  reader.entries(reader.source(title), 90, 30);
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await page.goto(reader.url);
+  const at = `${title} 41`;
+  await expect(card(page, at)).toBeAttached();
+  await scrollTo(page, at);
+  const panel = page.getByRole("button", { name: "Side panel" });
+
+  const height = async () => (await card(page, at).boundingBox())!.height;
+  const beside = await height();
+  // The page puts the card back before the screen is drawn again.
+  const drawn = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done))));
+  await panel.click();
+  await drawn();
+  expect(await height()).toBeLessThan(beside);
+  expect(Math.abs(await belowBar(page, at))).toBeLessThan(2);
+  await panel.click();
+  await drawn();
+  expect(await height()).toBe(beside);
+  expect(Math.abs(await belowBar(page, at))).toBeLessThan(2);
+});
+
+test("to newest marks everything, and undo takes it back", async ({ page, reader }) => {
+  news(reader);
+  await page.goto(reader.url);
+  const newest = page.getByRole("button", { name: "Skip to newest" });
+  await newest.click();
+  await expect(page.locator(".end")).toBeInViewport();
+  await expect(page.locator(".card:not(.seen)")).toHaveCount(0);
+  expect(await reader.unseen()).toEqual([]);
+  // Nothing is left to skip.
+  await expect(newest).toBeHidden();
+
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator(".card:not(.seen)")).toHaveCount(60);
+  await expect(page.getByRole("button", { name: "Undo" })).toBeHidden();
+  await expect(newest).toBeVisible();
+  expect((await reader.unseen())[0]).toBe("News 31");
+});
+
+test("read from here returns to an entry that was seen", async ({ page, reader }) => {
+  news(reader);
+  await page.goto(reader.url);
+  await expect(page.getByRole("button", { name: "Read from here" })).toBeHidden();
+
+  await scrollTo(page, "News 20");
+  await page.getByRole("button", { name: "Read from here" }).click();
+  await expect(page.locator(".mark + .card .headline")).toHaveText("News 20");
+  expect((await reader.unseen())[0]).toBe("News 20");
+});
+
+test("on a phone the bar keeps its lines while the way back changes", async ({ page, reader }) => {
+  news(reader);
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.goto(reader.url);
+  const height = async () => (await page.locator("#bar").boundingBox())!.height;
+  const one = await height();
+  const undo = page.getByRole("button", { name: "Undo" });
+  const from = page.getByRole("button", { name: "Read from here" });
+  await page.getByRole("button", { name: "Skip to newest" }).click();
+  await expect(undo).toBeVisible();
+  expect(await height()).toBe(one);
+
+  // Above the reading position "Read from here" takes the place of "Undo".
+  await scrollTo(page, "News 50");
+  await expect(from).toBeVisible();
+  await expect(undo).toBeHidden();
+  expect(await height()).toBe(one);
+
+  // The place of the way back stays when the button goes.
+  await page.getByRole("button", { name: "Pictures" }).click();
+  await expect(page.getByRole("button", { name: "For all" })).toBeVisible();
+  const withForAll = await height();
+  await from.click();
+  await expect(from).toBeHidden();
+  await expect(undo).toBeHidden();
+  expect(await height()).toBe(withForAll);
+});
+
+test("the focus of a button that goes moves on to the reading position", async ({ page, reader }) => {
+  news(reader);
+  await page.goto(reader.url);
+  await scrollTo(page, "News 20");
+  await page.getByRole("button", { name: "Read from here" }).focus();
+  await page.keyboard.press("Enter");
+  const first = page.locator(".mark + .card .headline");
+  await expect(first).toHaveText("News 20");
+  await expect(first).toBeFocused();
+
+  // At the end of the timeline nothing is left to read, and "Undo" is next.
+  await page.getByRole("button", { name: "Skip to newest" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Undo" })).toBeFocused();
+});
+
+test("a folder opens without loading the page again, and Back returns", async ({ page, reader }) => {
+  news(reader);
+  reader.entries(reader.source("Photo story", reader.folder("Photo")), 40);
+  await page.goto(reader.url);
+  await page.evaluate(() => ((window as { kept?: boolean }).kept = true));
+
+  await page.getByRole("link", { name: "Photo", exact: true }).click();
+  await expect(page).toHaveURL(`${reader.url}/folder/2`);
+  await expect(page).toHaveTitle("Photo");
+  await expect(page.locator(".card")).toHaveCount(40);
+  await expect(page.locator(".card .source").first()).toHaveText("Photo story");
+  await expect(page.getByRole("link", { name: "Photo", exact: true })).toHaveAttribute("aria-current", "page");
+
+  await page.goBack();
+  await expect(page).toHaveURL(`${reader.url}/`);
+  await expect(page).toHaveTitle("rundschau");
+  await expect(card(page, "News 31")).toBeInViewport();
+  expect(await page.evaluate(() => (window as { kept?: boolean }).kept)).toBe(true);
+});
+
+test("a view whose answer does not come holds up no view after it", async ({ page, reader }) => {
+  news(reader);
+  reader.entries(reader.source("Photo story", reader.folder("Photo")), 40);
+  await page.goto(reader.url);
+  await expect(card(page, "News 31")).toBeInViewport();
+
+  // The folder is asked for, and its answer is held back.
+  const asked = new Promise<void>((held) => void page.route("**/api/timeline?folder=*", () => held()));
+  await page.getByRole("link", { name: "Photo", exact: true }).click();
+  await asked;
+  await page.getByRole("link", { name: "All", exact: true }).click();
+  await expect(card(page, "News 31")).toBeInViewport({ timeout: 5000 });
+});
+
+test("what the reader has passed is reported even when the view is left at once", async ({ page, reader }) => {
+  news(reader);
+  await page.goto(reader.url);
+  await expect(card(page, "News 31")).toBeInViewport();
+
+  // The first report does not reach the server, and the page repeats it after the view is left.
+  let lost = 0;
+  await page.route("**/api/seen", (route) => (lost++ === 0 ? route.abort() : route.continue()));
+  await scrollTo(page, "News 41");
+  await expect(card(page, "News 40")).toHaveClass(/seen/);
+  await page.getByRole("link", { name: "Sources" }).click();
+  await expect.poll(async () => (await reader.unseen())[0]).toBe("News 41");
+  expect(lost).toBeGreaterThan(1);
+  await expect(page.locator(".sources")).toBeVisible();
+});
+
+test("a view that another device has moved on loads again with its next report", async ({ page, reader }) => {
+  // So many that the end of the timeline, which also asks, stays far away.
+  reader.entries(reader.source("News"), 300);
+  await page.goto(reader.url);
+  const skip = (on: Page) => on.getByRole("button", { name: "Skip to newest" });
+  await expect(skip(page)).toBeVisible();
+
+  const other = await reader.device();
+  await other.goto(reader.url);
+  await skip(other).click();
+  await expect(skip(other)).toBeHidden();
+  expect(await reader.unseen()).toEqual([]);
+
+  // What this page passes now is seen already, and the view comes again without unseen entries.
+  const cards = (await page.locator("#main").boundingBox())!;
+  await page.mouse.move(cards.x + cards.width / 2, 400);
+  await page.mouse.wheel(0, 300);
+  await expect(skip(page)).toBeHidden();
+  await expect(page.locator(".card:not(.seen)")).toHaveCount(0);
+});
+
+test("a long timeline does not wait for the server once it has come", async ({ page, reader }) => {
+  reader.entries(reader.source("News"), 150);
+  await page.goto(reader.url);
+  await expect(page.locator(".card").first()).toBeVisible();
+  // Longer than the page waits before it says that it waits.
+  await page.waitForTimeout(1500);
+  await expect(page.locator(".end")).toHaveText("");
+});
+
+test("the page says that the server does not answer, and goes on when it answers again", async ({ page, reader }) => {
+  news(reader);
+  reader.entries(reader.source("Photo story", reader.folder("Photo")), 40);
+  await page.goto(reader.url);
+  await expect(card(page, "News 31")).toBeInViewport();
+  const status = page.getByRole("status");
+  await expect(status).toBeHidden();
+
+  await page.route("**/api/**", (route) => route.abort());
+  await scrollTo(page, "News 41");
+  await expect(status).toHaveText("The server does not answer");
+  await expect(status).toBeInViewport();
+  await page.getByRole("link", { name: "Photo", exact: true }).click();
+  await expect(page.locator(".end")).toHaveText("Waiting for the server");
+
+  // The report goes first, and the view that waited behind it opens.
+  await page.unroute("**/api/**");
+  await expect(page.locator(".card")).toHaveCount(40, { timeout: 15_000 });
+  await expect(status).toBeHidden();
+  expect((await reader.unseen())[0]).toBe("News 41");
+});
+
+test("a press that does not reach the server says so, and nothing has changed", async ({ page, reader }) => {
+  news(reader);
+  await page.goto(reader.url);
+  await expect(card(page, "News 31")).toBeInViewport();
+
+  let tries = 0;
+  await page.route("**/api/to-newest", (route) => (tries++, route.abort()));
+  await page.getByRole("button", { name: "Skip to newest" }).click();
+  await expect(page.getByRole("status")).toBeVisible();
+  await expect(page.locator(".card:not(.seen)")).toHaveCount(60);
+  // Longer than a call that is repeated waits between two tries.
+  await page.waitForTimeout(4000);
+  expect(tries).toBe(1);
+
+  await page.unroute("**/api/to-newest");
+  await page.getByRole("button", { name: "Skip to newest" }).click();
+  await expect(page.locator(".card:not(.seen)")).toHaveCount(0);
+  await expect(page.getByRole("status")).toBeHidden();
+  expect(await reader.unseen()).toEqual([]);
+});
+
+test("the entries of the last screen are seen once the end is on the screen", async ({ page, reader }) => {
+  reader.entries(reader.source("News"), 3);
+  await page.goto(reader.url);
+  await expect(page.locator(".card")).toHaveCount(3);
+  await expect.poll(reader.unseen).toEqual([]);
+  await page.reload();
+  await expect(page.locator(".card.seen")).toHaveCount(3);
+});
+
+test("a timeline without entries sends the reader to the sources", async ({ page, reader }) => {
+  const nothing =
+    "Nothing has come yet. A source brings the entries published since the day before it was added. Add a source";
+  const empty = reader.folder("Empty");
+  await page.goto(`${reader.url}/folder/${empty}`);
+  await expect(page.locator(".end")).toHaveText(nothing);
+  await expect(page.getByRole("button", { name: "Skip to newest" })).toBeHidden();
+  await page.getByRole("link", { name: "Add a source" }).click();
+  await expect(page).toHaveURL(`${reader.url}/sources`);
+
+  // The page asks for news when it is shown again, and what has come ends as any timeline does.
+  await page.goto(reader.url);
+  await expect(page.locator(".end")).toHaveText(nothing);
+  reader.entries(reader.source("Photo"), 1);
+  await expect(async () => {
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect(page.locator(".end")).toHaveText("Nothing more has come", { timeout: 1000 });
+  }).toPass();
+});
+
+test("a tab that is not shown marks nothing as seen until it is shown", async ({ page, reader }) => {
+  reader.entries(reader.source("News"), 3);
+  // The browser of the tests shows every tab, so the page is told that it is hidden.
+  await page.addInitScript(() => {
+    let hidden = true;
+    Object.defineProperty(document, "hidden", { get: () => hidden });
+    Object.assign(window, {
+      show() {
+        hidden = false;
+        document.dispatchEvent(new Event("visibilitychange"));
+      },
+    });
+  });
+  let told = 0;
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/seen")) told++;
+  });
+  await page.goto(reader.url);
+  await expect(page.locator(".card")).toHaveCount(3);
+  await page.waitForTimeout(500);
+  expect(told).toBe(0);
+  expect(await reader.unseen()).toHaveLength(3);
+
+  await page.evaluate("show()");
+  await expect.poll(reader.unseen).toEqual([]);
+});
+
+test("what comes under the open menu is seen when the menu has closed", async ({ page, reader }) => {
+  const news = reader.source("News");
+  reader.entries(news, 1);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(reader.url);
+  await expect.poll(reader.unseen).toEqual([]);
+
+  const menu = page.getByRole("button", { name: "menu" });
+  await menu.click();
+  reader.entries(reader.source("Late"), 2);
+  await expect(async () => {
+    // The page asks for news at most so often.
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect(page.locator(".card")).toHaveCount(3, { timeout: 1000 });
+  }).toPass();
+  await page.waitForTimeout(300);
+  expect(await reader.unseen()).toHaveLength(2);
+  await menu.click();
+  await expect.poll(reader.unseen).toEqual([]);
+});
+
+test("the card at the top edge stays there when the times become dates", async ({ page, reader }) => {
+  // Names of several lengths: on a screen of any width a date takes another line after one of them.
+  for (let n = 2; n < 8; n++) reader.entries(reader.source(`The Verge - ${"All ".repeat(n)}Posts`), 10, 7);
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.clock.install();
+  await page.goto(reader.url);
+  await expect(page.locator(".card").first()).toBeVisible();
+  const at = () =>
+    page.evaluate(() => {
+      const edge = document.getElementById("bar")!.getBoundingClientRect().bottom;
+      const card = [...document.querySelectorAll(".card")].find((c) => c.getBoundingClientRect().bottom > edge)!;
+      return { card: card.querySelector(".headline")!.textContent, top: card.getBoundingClientRect().top };
+    });
+  const before = await at();
+  const height = () => page.locator(".cards").evaluate((list) => list.getBoundingClientRect().height);
+  const low = await height();
+  await page.clock.setSystemTime(Date.now() + 24 * 60 * 60 * 1000);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect.poll(height).toBeGreaterThan(low);
+  const after = await at();
+  expect(after.card).toBe(before.card);
+  expect(Math.abs(after.top - before.top)).toBeLessThan(1);
+});
+
+test("the focus never stands behind the bar", async ({ page, reader, browserName }) => {
+  reader.entries(reader.source("News"), 60, 30);
+  await page.goto(reader.url);
+  const first = page.locator(".mark + .card .headline");
+  await first.focus();
+  // Safari goes through the links with Option held.
+  const back = browserName === "webkit" ? "Alt+Shift+Tab" : "Shift+Tab";
+  for (let n = 0; n < 12; n++) {
+    await page.keyboard.press(back);
+    const clear = () =>
+      page.evaluate(() => {
+        const box = document.activeElement!.getBoundingClientRect();
+        return box.top - document.getElementById("bar")!.getBoundingClientRect().bottom;
+      });
+    await expect.poll(clear).toBeGreaterThanOrEqual(0);
+  }
+});
+
+test("the pages of a long timeline join without a gap", async ({ page, reader }) => {
+  reader.entries(reader.source("News"), 360, 130);
+  await page.goto(reader.url);
+  await expect(card(page, "News 131")).toBeInViewport();
+  await page.mouse.move(400, 400);
+  const after = async (wheel: number, cards: string) => {
+    await page.mouse.wheel(0, wheel);
+    return page.locator(cards).count();
+  };
+  await expect.poll(() => after(-4000, ".card.seen")).toBe(130);
+  await expect.poll(() => after(8000, ".card")).toBe(360);
+  const all = Array.from({ length: 360 }, (_, n) => `News ${n + 1}`);
+  await expect(page.locator(".card .headline")).toHaveText(all);
+});
+
+test("the card at the top edge stays there when the look changes", async ({ page, reader }) => {
+  const source = reader.source("News");
+  reader.entries(source, 90, 30);
+  reader.pictures(source);
+  await page.goto(reader.url);
+  await expect(card(page, "News 31")).toBeInViewport();
+  await scrollTo(page, "News 20");
+  await expect(page.getByRole("button", { name: "Read from here" })).toBeVisible();
+
+  const pictures = page.getByRole("button", { name: "Pictures" });
+  await pictures.click();
+  await expect(page.locator(".card.pictures")).toHaveCount(90);
+  expect(Math.abs(await belowBar(page, "News 20"))).toBeLessThan(2);
+  await expect(card(page, "News 29")).toHaveClass(/seen/);
+
+  // Back from the tiles, the first one of the line at the top edge stands there.
+  const line = await page.locator(".card").evaluateAll((all) => {
+    const top = (card: Element) => Math.round(card.getBoundingClientRect().top);
+    const at = all.find((card) => card.textContent!.startsWith("News 20"))!;
+    return all.filter((card) => top(card) === top(at)).map((card) => card.querySelector(".headline")!.textContent!);
+  });
+  expect(line.length).toBeGreaterThan(1);
+  expect(line).toContain("News 20");
+  await pictures.click();
+  await expect(page.locator(".card.pictures")).toHaveCount(0);
+  expect(Math.abs(await belowBar(page, line[0]))).toBeLessThan(2);
+  expect((await reader.unseen())[0]).toBe("News 31");
+});
+
+/** Opens the common timeline in the look with pictures. */
+async function openTiles(page: Page, reader: Reader): Promise<void> {
+  await page.goto(reader.url);
+  await page.evaluate(() => localStorage.setItem("looks", JSON.stringify({ all: "pictures", own: {} })));
+  await page.reload();
+}
+
+test("a line of tiles that scrolls past the top edge is seen", async ({ page, reader }) => {
+  news(reader);
+  await openTiles(page, reader);
+  await expect(card(page, "News 31")).toBeInViewport();
+  // The first tile of the second line of unseen ones.
+  const next = await page.locator(".card:not(.seen)").evaluateAll((all) => {
+    const top = (card: Element) => card.getBoundingClientRect().top;
+    return all.find((card) => top(card) > top(all[0]))!.querySelector(".headline")!.textContent!;
+  });
+  expect(next).not.toBe("News 32");
+
+  await scrollTo(page, next);
+  await expect(card(page, "News 32")).toHaveClass(/seen/);
+  await expect(card(page, next)).not.toHaveClass(/seen/);
+  await expect.poll(async () => (await reader.unseen())[0]).toBe(next);
+});
+
+test("older tiles that join above move none of the others sideways", async ({ page, reader }) => {
+  reader.entries(reader.source("News"), 90, 77);
+  await openTiles(page, reader);
+  await expect(card(page, "News 78")).toBeInViewport();
+  const left = async (headline: string) => (await card(page, headline).boundingBox())!.x;
+  const lefts = () => page.locator(".card").evaluateAll((all) => all.map((card) => card.getBoundingClientRect().left));
+
+  // The last seen tile ends its line, and the first unseen one begins the next.
+  const [last, first, within] = [await left("News 77"), await left("News 78"), await left("News 40")];
+  expect(last).toBe(Math.max(...(await lefts())));
+  expect(first).toBe(Math.min(...(await lefts())));
+  expect(last).toBeGreaterThan(first);
+
+  await page.mouse.move(400, 400);
+  const seen = async () => {
+    await page.mouse.wheel(0, -4000);
+    return page.locator(".card.seen").count();
+  };
+  await expect.poll(seen).toBe(77);
+  expect(await left("News 77")).toBe(last);
+  expect(await left("News 40")).toBe(within);
+});
+
+test("a card that the top edge cuts does not pass it by becoming shorter", async ({ page, reader }) => {
+  const title = "A source with a headline long enough to take two lines beside the side panel";
+  reader.entries(reader.source(title), 90, 30);
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await page.goto(reader.url);
+  const at = `${title} 41`;
+  await expect(card(page, at)).toBeAttached();
+  const height = async () => (await card(page, at).boundingBox())!.height;
+  const drawn = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done))));
+
+  // Ten pixels of the card are left under the edge.
+  await wheelBy(page, async () => (await belowBar(page, at)) + (await height()) - 10);
+  await drawn();
+  const beside = await height();
+  await page.getByRole("button", { name: "Side panel" }).click();
+  await drawn();
+  expect(await height()).toBeLessThan(beside);
+  await drawn();
+  await expect(card(page, at)).not.toHaveClass(/seen/);
+  await expect.poll(async () => (await reader.unseen())[0]).toBe(at);
+});

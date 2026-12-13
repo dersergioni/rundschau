@@ -1,0 +1,163 @@
+import { showAccount } from "./account.js";
+import { Folder, ask, renewPage } from "./api.js";
+import { showBookmarks } from "./bookmarks.js";
+import { element } from "./dom.js";
+import { startFolders } from "./folders.js";
+import { keepLooksOf } from "./looks.js";
+import { startPanel } from "./panel.js";
+import { Route, start, timelineAt } from "./router.js";
+import { showSearch } from "./search.js";
+import { showSources } from "./sources.js";
+import { showTags } from "./tags.js";
+import { startTheme } from "./theme.js";
+import { showTimeline } from "./timeline/view.js";
+
+/** What the shell gives a view to live in. */
+export type Frame = {
+  main: HTMLElement;
+  /** The place in the bar for the buttons of the view. */
+  tools: HTMLElement;
+  /** Aborted when the reader leaves the view. */
+  signal: AbortSignal;
+  /** The top edge of the reading area: the lower border of the bar. */
+  edge(): number;
+  /** Loads the folders and the tags again after the view has changed them, and lets the view take the folders in. */
+  reloadFolders(): Promise<void>;
+};
+
+const part = (id: string) => document.getElementById(id)!;
+
+/** Fills what stays on the page whatever the view, and shows the view of the address. */
+export function startShell(): void {
+  const [side, bar, tools, main] = ["side", "bar", "tools", "main"].map(part);
+  const menuButton = part("menu-button");
+  startTheme(part("theme") as HTMLButtonElement);
+
+  let folders: Folder[] = [];
+  let tags: string[] = [];
+  // Aborted when the folders are asked for again.
+  let asking = new AbortController();
+  let route: Route | null = null;
+  let view = new AbortController();
+  // What the view does when the folders have changed, and when the menu no longer lies over it.
+  let foldersChanged: () => Promise<void> | void = () => {};
+  let uncovered = () => {};
+
+  const isOpen = () => side.classList.contains("open");
+
+  /**
+   * On a narrow screen the folders lie over the page while the menu is open.
+   * What is under them is out of reach then: it takes no press and no focus,
+   * and it does not scroll.
+   */
+  function open(menuIsOpen: boolean): void {
+    // The focus in a menu that closes goes back to its button.
+    const closes = !menuIsOpen && isOpen();
+    const back = closes && part("menu").contains(document.activeElement);
+    side.classList.toggle("open", menuIsOpen);
+    menuButton.setAttribute("aria-expanded", String(menuIsOpen));
+    part("view").inert = menuIsOpen;
+    if (back) menuButton.focus();
+    if (closes) uncovered();
+  }
+  menuButton.onclick = () => open(!isOpen());
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !isOpen()) return;
+    open(false);
+    menuButton.focus();
+  });
+  // A screen that becomes wide has no menu.
+  matchMedia("(min-width: 730px)").addEventListener("change", () => open(false));
+  startPanel(part("panel-button") as HTMLButtonElement);
+
+  async function reloadFolders(): Promise<void> {
+    await loadFolders();
+    await foldersChanged();
+  }
+
+  const folderColumn = startFolders(part("folders"), reloadFolders);
+
+  function draw(): void {
+    folderColumn.show(folders, route?.view === "timeline" ? route.tag : null);
+    showTags(part("tags"), tags, route);
+    for (const a of side.querySelectorAll<HTMLAnchorElement>(".foot a")) {
+      if (a.pathname === location.pathname) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+    }
+
+    let name = "";
+    if (route?.view === "timeline") {
+      const shown = route.folder;
+      name = shown === null ? "All" : (folders.find((f) => f.id === shown)?.name ?? "");
+      if (name && route.tag !== null) name += ` · ${route.tag}`;
+    } else if (route)
+      name = { search: "Search", sources: "Sources", bookmarks: "Bookmarks", account: "Account" }[route.view];
+    part("title").textContent = name;
+    part("here").textContent = name;
+    if (route?.view === "timeline") {
+      const common = route.folder === null && route.tag === null;
+      document.title = !common && name ? name : "rundschau";
+    } else document.title = route ? `${name} - rundschau` : "rundschau";
+  }
+
+  async function loadFolders(): Promise<void> {
+    asking.abort();
+    asking = new AbortController();
+    try {
+      [folders, tags] = await Promise.all([
+        ask<Folder[]>("/api/folders", asking.signal),
+        ask<string[]>("/api/tags", asking.signal),
+      ]);
+    } catch {
+      // A later call asks on.
+      return;
+    }
+    keepLooksOf(folders.map((f) => f.id));
+    draw();
+    // A folder that is gone gives its place to the common timeline, and a
+    // tag that no source carries any more stops narrowing.
+    if (route?.view !== "timeline" || folders.length === 0) return;
+    const shown = route;
+    const folder = folders.some((f) => f.id === shown.folder) ? shown.folder : null;
+    const tag = shown.tag !== null && tags.includes(shown.tag) ? shown.tag : null;
+    if (folder !== shown.folder || tag !== shown.tag) go(timelineAt(folder, tag));
+  }
+
+  /** Shows the view. The side panel closes when the reader has gone there, and stays when the page has. */
+  function show(to: Route | null, byReader: boolean): void {
+    view.abort();
+    view = new AbortController();
+    route = to;
+    foldersChanged = () => {};
+    uncovered = () => {};
+    if (byReader) open(false);
+    main.replaceChildren();
+    tools.replaceChildren();
+    window.scrollTo(0, 0);
+    draw();
+
+    const edge = () => bar.getBoundingClientRect().bottom;
+    const frame: Frame = { main, tools, signal: view.signal, edge, reloadFolders };
+    if (to === null) main.append(element("p", "end", "No such page"));
+    else if (to.view === "sources") foldersChanged = showSources(frame);
+    else if (to.view === "search") showSearch(to.sought, frame);
+    else if (to.view === "bookmarks") showBookmarks(frame);
+    else if (to.view === "account") showAccount(frame);
+    else uncovered = showTimeline(to.folder, to.tag, frame);
+  }
+
+  // A page that the server has replaced is loaded again when the reader
+  // comes back to it or goes to another view. Another device may have
+  // changed the folders meanwhile.
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && !renewPage()) void loadFolders();
+  });
+
+  const go = start((to, byReader) => {
+    if (renewPage()) return;
+    // The reader who goes to another view is done with changing the folders.
+    if (byReader) folderColumn.endEditing();
+    show(to, byReader);
+    void loadFolders();
+  });
+}

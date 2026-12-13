@@ -1,0 +1,13 @@
+{
+  "name": "rundschau-page",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^24.19.5",
+    "typescript": "^7.0.2"
+  },
+  "scripts": {
+    "test": "cargo build --manifest-path ../Cargo.toml && tsc -p tests && playwright test"
+  }
+}

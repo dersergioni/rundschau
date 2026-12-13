@@ -1,0 +1,9 @@
+/target
+/web/node_modules
+*.db
+*.db-shm
+*.db-wal
+*.db.pictures
+*.db.backups
+
+/web/test-results

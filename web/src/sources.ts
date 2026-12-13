@@ -1,0 +1,392 @@
+import { FETCHING_WITHIN, Folder, Found, Imported, Source, Sources, ask, patch, post, put, remove } from "./api.js";
+import { button, element, listRow, outcome, redraw } from "./dom.js";
+import type { Frame } from "./shell.js";
+import { when } from "./time.js";
+
+/** One failed round is not news. The error of a source is shown when it has failed for longer than this, in seconds. */
+const FAILING_FOR = 24 * 60 * 60;
+
+const ORIGIN = { given: "this address", declared: "declared by the site", common: "at a common address" };
+const KIND = { articles: "articles", section: "a section", comments: "comments" };
+const NO_FEED = "No feed found at this address. If the site links one as RSS or Atom, give the address of that link.";
+
+/** What an import tells the reader. */
+function report(r: Imported): string {
+  const sources = (n: number) => (n === 1 ? "1 source" : `${n} sources`);
+  let text = `${sources(r.added)} added`;
+  if (r.present > 0) text += `, ${r.present} already here`;
+  text += ".";
+  if (r.refused.length > 0) text += ` Left out, without an http or https address: ${r.refused.join(", ")}.`;
+  return text;
+}
+
+/**
+ * Shows the sources by folder. The reader gives the address of a site,
+ * chooses among the feeds that the server finds there, and picks a source
+ * to change its title, folder and tags, or to remove it. The folders themselves are changed in the side
+ * panel, and the function that this one gives back takes the changed
+ * folders into the list. The sources leave as an OPML file, the file in
+ * which feed readers pass on their sources, and come in from one. The
+ * Shorts of YouTube are shown in the timelines or hidden from them.
+ */
+export function showSources(frame: Frame): () => Promise<void> {
+  const { main, signal } = frame;
+  const list = element("div");
+  const note = outcome("note");
+  // Why a change of the picked source failed.
+  const pickedNote = outcome("note");
+  // What the last import brought.
+  const told = outcome("told");
+  // Tells that the server does its work.
+  const health = element("p", "health");
+  const address = element("input");
+  const into = element("select");
+  const find = element("button", "main", "Find");
+  // The feeds found at the address, for the reader to choose from.
+  const found = element("div", "found");
+  let feeds: Found[] = [];
+  // The addresses of the feeds among them that the reader has added.
+  const added = new Set<string>();
+
+  let listed: Sources = { folders: [], sources: [], shorts: false, fetched_at: null, backup_at: null };
+  // The source that shows its title as a field, with its folder and the button that removes it.
+  let picked: number | null = null;
+  // Whether the reader is asked to confirm that the picked source goes.
+  let removing = false;
+  // The source whose row has made the change that the list is loaded after.
+  // The row stays in its place then: a press or a word that is under way in
+  // it would be lost with it. The list is drawn when the row closes.
+  let changedIn: number | null = null;
+  // Tells the tags of the picked source anew in its row.
+  let tellTags = () => {};
+
+  /**
+   * Waits for a change, shows in `where` why it failed if it did, and loads
+   * the list again, with the folders and the tags of the side panel: a
+   * source takes its tags along when it comes and goes.
+   */
+  async function act(change: Promise<unknown>, where = note): Promise<boolean> {
+    const row = where === pickedNote ? picked : null;
+    let succeeded = true;
+    try {
+      await change;
+      where.textContent = "";
+    } catch (e) {
+      where.textContent = `Failed: ${(e as Error).message}`;
+      succeeded = false;
+    }
+    changedIn = row;
+    await frame.reloadFolders();
+    return succeeded;
+  }
+
+  function folderSelect(folders: Folder[], chosen: number, select = element("select")): HTMLSelectElement {
+    select.replaceChildren();
+    for (const f of folders) {
+      const option = element("option", "", f.name);
+      option.value = String(f.id);
+      option.selected = f.id === chosen;
+      select.append(option);
+    }
+    return select;
+  }
+
+  function addForm(): HTMLFormElement {
+    const form = element("form", "add");
+    // A site is named without "https://" as well.
+    address.inputMode = "url";
+    address.autocapitalize = "off";
+    address.spellcheck = false;
+    address.required = true;
+    address.placeholder = "Site or YouTube channel address";
+    into.setAttribute("aria-label", "Folder of the new source");
+    form.append(address, into, find);
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const focused = document.activeElement === find;
+      find.disabled = true;
+      note.textContent = "";
+      found.replaceChildren(element("p", "told", "Looking for feeds"));
+      added.clear();
+      // An address that gave nothing stays, for the reader to mend it.
+      try {
+        feeds = await post<Found[]>("/api/find-feeds", { address: address.value }, FETCHING_WITHIN);
+        if (feeds.length === 0) note.textContent = NO_FEED;
+      } catch (e) {
+        feeds = [];
+        note.textContent = `Failed: ${(e as Error).message}`;
+      }
+      find.disabled = false;
+      if (focused) find.focus();
+      drawFound();
+    };
+    return form;
+  }
+
+  // Whether the timelines show the Shorts of YouTube, and the button that changes it.
+  const shortsState = element("span");
+  const shortsButton = button("", () => void act(put("/api/shorts", { shown: !listed.shorts })));
+  const shorts = element("div", "exchange");
+  shorts.append(shortsState, shortsButton);
+
+  function exchange(): HTMLElement {
+    const row = element("div", "exchange");
+    const out = element("a", "", "Export OPML");
+    out.href = "/api/opml";
+    out.download = "rundschau.opml";
+    const file = element("input");
+    file.type = "file";
+    file.accept = ".opml,.xml";
+    file.hidden = true;
+    const take = button("Import OPML", () => file.click());
+    file.onchange = async () => {
+      const chosen = file.files?.[0];
+      // The same file can be chosen again.
+      file.value = "";
+      if (chosen === undefined) return;
+      take.disabled = true;
+      try {
+        told.textContent = report(await post<Imported>("/api/opml", chosen));
+        await frame.reloadFolders();
+      } catch (e) {
+        told.textContent = `Failed: ${(e as Error).message}`;
+      }
+      take.disabled = false;
+    };
+    row.append(out, take, file);
+    return row;
+  }
+
+  /** What tells the reader which of the feeds of a site to take. */
+  function facts(f: Found): string {
+    const facts = [ORIGIN[f.origin], KIND[f.kind]];
+    if (f.per_week !== null) facts.push(f.per_week < 1 ? "under 1 a week" : `about ${Math.round(f.per_week)} a week`);
+    if (f.last_entry_at !== null) facts.push(`last entry: ${when(f.last_entry_at)}`);
+    return facts.join(" · ");
+  }
+
+  function foundItem(f: Found): HTMLLIElement {
+    const li = element("li", "item");
+    li.append(element("strong", "", f.title), element("span", "address", facts(f)));
+    li.append(...f.headlines.map((headline) => element("span", "address latest", headline)));
+    li.append(element("span", "address", f.feed_url));
+    if (added.has(f.feed_url)) {
+      li.append(element("span", "address", "Added"));
+      return li;
+    }
+    const add = button(
+      "Add",
+      async () => {
+        add.disabled = true;
+        const source = { feed_url: f.feed_url, folder_id: Number(into.value) };
+        if (await act(post("/api/sources", source, FETCHING_WITHIN))) {
+          added.add(f.feed_url);
+          // With every feed of the site added, the reader is done with it.
+          if (feeds.every((feed) => added.has(feed.feed_url))) return close();
+        }
+        drawFound();
+      },
+      "main",
+    );
+    li.append(add);
+    return li;
+  }
+
+  function close(): void {
+    feeds = [];
+    address.value = "";
+    drawFound();
+  }
+
+  function drawFound(): void {
+    if (feeds.length === 0) {
+      found.replaceChildren();
+      return;
+    }
+    const items = element("ul");
+    items.append(...feeds.map(foundItem));
+    found.replaceChildren(items, button("Done", close));
+  }
+
+  /** What the list tells of a source: where its feed is, and how the fetching goes. */
+  function state(s: Source): HTMLElement[] {
+    const lines = [element("span", "address", s.feed_url)];
+    if (s.last_entry_at !== null) lines.push(element("span", "address", `last entry: ${when(s.last_entry_at)}`));
+    if (s.error !== null && s.failing_since !== null && Date.now() / 1000 - s.failing_since > FAILING_FOR) {
+      lines.push(element("span", "failing", `failing since ${when(s.failing_since)}: ${s.error}`));
+    }
+    return lines;
+  }
+
+  /**
+   * The tags of the reader, each a switch that gives the picked source the
+   * tag or takes it away, and the field that gives it a new one.
+   */
+  function tagEditor(s: Source): HTMLElement {
+    const give = (tag: string, carried: boolean) => act(put(`/api/sources/${s.id}/tags`, { tag, carried }), pickedNote);
+    const switches = element("div", "switches");
+    const isOn = (toggle: Element) => toggle.getAttribute("aria-pressed") === "true";
+    const made = new Map<string, HTMLButtonElement>();
+    const toggleOf = (tag: string) => {
+      const toggle = made.get(tag) ?? button(tag, () => void give(tag, !isOn(toggle)));
+      made.set(tag, toggle);
+      return toggle;
+    };
+
+    const form = element("form", "row");
+    const field = element("input");
+    field.required = true;
+    field.placeholder = "New tag";
+    field.setAttribute("aria-label", "New tag of the source");
+    form.append(field, element("button", "", "Add"));
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const typed = field.value;
+      if ((await give(typed, true)) && field.value === typed) field.value = "";
+    };
+
+    tellTags = () => {
+      const carried = stored(s).tags;
+      const all = [...new Set(listed.sources.flatMap((other) => other.tags))];
+      const toggles = all.sort((a, b) => a.localeCompare(b)).map(toggleOf);
+      for (const toggle of toggles) toggle.setAttribute("aria-pressed", String(carried.includes(toggle.textContent)));
+      // A switch comes with a new tag and goes with the last source that carries it.
+      if (toggles.length === switches.children.length && toggles.every((t) => switches.contains(t))) return;
+      const focused = switches.contains(document.activeElement) && (document.activeElement as HTMLElement);
+      switches.replaceChildren(...toggles);
+      if (focused) (focused.isConnected ? focused : field).focus();
+    };
+    tellTags();
+    const block = element("div", "tags");
+    block.append(switches, form);
+    return block;
+  }
+
+  /** The source as the server has it now. */
+  const stored = (s: Source) => listed.sources.find((other) => other.id === s.id) ?? s;
+
+  function pickedItem(s: Source): HTMLElement[] {
+    const buttons = element("div", "row");
+    if (removing) {
+      const yes = button(
+        "Remove",
+        async () => {
+          removing = false;
+          if (!(await act(remove(`/api/sources/${s.id}`), pickedNote))) drawList();
+        },
+        "away",
+      );
+      const no = button(
+        "Keep",
+        () => {
+          removing = false;
+          drawList();
+        },
+        "main",
+      );
+      buttons.append(no, yes);
+      return [element("p", "", `Remove ${s.title}? Its unseen entries leave the timeline.`), pickedNote, buttons];
+    }
+
+    const title = element("input", "title");
+    title.value = s.title;
+    title.required = true;
+    title.setAttribute("aria-label", "Title of the source");
+    // A change that fails leaves what the source had.
+    title.onchange = async () => {
+      if (!(await act(patch(`/api/sources/${s.id}`, { title: title.value }), pickedNote)))
+        title.value = stored(s).title;
+    };
+    const move = folderSelect(listed.folders, s.folder_id);
+    move.setAttribute("aria-label", "Folder of the source");
+    move.onchange = async () => {
+      const change = patch(`/api/sources/${s.id}`, { folder_id: Number(move.value) });
+      if (!(await act(change, pickedNote))) move.value = String(stored(s).folder_id);
+    };
+    const drop = button(
+      "Remove",
+      () => {
+        removing = true;
+        drawList();
+      },
+      "away",
+    );
+    const done = button(
+      "Done",
+      () => {
+        picked = null;
+        drawList();
+      },
+      "main",
+    );
+    buttons.append(move, done, drop);
+    return [title, ...state(s), tagEditor(s), pickedNote, buttons];
+  }
+
+  function item(s: Source): HTMLLIElement {
+    const li = listRow(s.id);
+    if (s.id === picked) {
+      li.classList.add("picked");
+      li.append(...pickedItem(s));
+    } else {
+      const pick = () => {
+        picked = s.id;
+        removing = false;
+        pickedNote.textContent = "";
+        drawList();
+      };
+      li.append(button(s.title, pick, "name"));
+      if (s.tags.length > 0) li.append(element("span", "address", `tags: ${s.tags.join(", ")}`));
+      li.append(...state(s));
+    }
+    return li;
+  }
+
+  /** What stands around the list. */
+  function drawFrame(): void {
+    const { folders, fetched_at, backup_at } = listed;
+    shortsState.textContent = listed.shorts ? "YouTube Shorts are shown" : "YouTube Shorts are hidden";
+    shortsButton.textContent = listed.shorts ? "Hide" : "Show";
+    const at = (time: number | null) => (time === null ? "not yet" : when(time));
+    health.textContent = `Last round of fetching: ${at(fetched_at)}. Last backup: ${at(backup_at)}.`;
+    // The folder chosen for a new source stays chosen while it is there.
+    const kept = folders.find((f) => String(f.id) === into.value) ?? folders.find((f) => f.is_default)!;
+    folderSelect(folders, kept.id, into);
+  }
+
+  function drawList(): void {
+    const sections = () =>
+      listed.folders.map((f) => {
+        const section = element("section");
+        const items = element("ul");
+        items.append(...listed.sources.filter((s) => s.folder_id === f.id).map(item));
+        section.append(element("h2", "heading", f.name), items);
+        return section;
+      });
+    redraw(list, () => list.replaceChildren(...sections()));
+  }
+
+  /** Loads the list, at first and after every change. */
+  async function load(): Promise<void> {
+    const row = changedIn;
+    changedIn = null;
+    try {
+      listed = await ask<Sources>("/api/sources", signal);
+    } catch {
+      // The reader has left before an answer came.
+      return;
+    }
+    if (signal.aborted) return;
+    // A picked source that is gone is picked no more.
+    if (!listed.sources.some((s) => s.id === picked)) picked = null;
+    drawFrame();
+    if (picked !== null && picked === row) tellTags();
+    else drawList();
+  }
+
+  const page = element("div", "sources");
+  page.append(addForm(), note, found, list, shorts, exchange(), told, health);
+  main.replaceChildren(page);
+  void load();
+  return load;
+}

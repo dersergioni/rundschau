@@ -1,0 +1,330 @@
+import { expect, test } from "./reader.js";
+
+/** Width and height of an iPhone, an iPad and a Mac, upright and on the side. */
+const SCREENS = [
+  [375, 667],
+  [393, 852],
+  [430, 932],
+  [667, 375],
+  [852, 393],
+  [932, 430],
+  [744, 1133],
+  [820, 1180],
+  [1133, 744],
+  [1180, 820],
+  [1440, 900],
+];
+
+test("a wide screen has the folders at the side, a narrow one behind the menu", async ({ page, reader }) => {
+  const photo = reader.folder("Photo");
+  reader.entries(reader.source("Photo story", photo), 3);
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto(reader.url);
+  const folder = page.getByRole("link", { name: "Photo", exact: true });
+  const menu = page.getByRole("button", { name: "menu" });
+  await expect(folder).toBeVisible();
+  await expect(menu).toBeHidden();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(folder).toBeHidden();
+  await expect(menu).toHaveText("All");
+  await menu.click();
+  await folder.click();
+  await expect(page).toHaveURL(`${reader.url}/folder/${photo}`);
+  await expect(folder).toBeHidden();
+  await expect(menu).toHaveText("Photo");
+  await expect(page.locator(".card")).toHaveCount(3);
+});
+
+test("the reader hides the side panel and brings it back, and the row above stays as it is", async ({
+  page,
+  reader,
+}) => {
+  const photo = reader.folder("Photo");
+  reader.entries(reader.source("Photo story", photo), 3);
+  const folder = page.getByRole("link", { name: "Photo", exact: true });
+  const menu = page.getByRole("button", { name: "menu" });
+  const panel = page.getByRole("button", { name: "Side panel" });
+  const left = async () => (await page.locator(".card").first().boundingBox())!.x;
+  // The name, the button and the title of the view. The tools end where the cards end.
+  const row = () => Promise.all([".brand", "#panel-button", "#title"].map((part) => page.locator(part).boundingBox()));
+  // The line under the head reaches the right edge of the screen, and the line under the name meets it.
+  const line = () =>
+    page.evaluate(() => {
+      const [top, bar] = [".top", "#bar"].map((part) => document.querySelector(part)!.getBoundingClientRect());
+      return [bar.right === document.documentElement.clientWidth, top.bottom === bar.bottom];
+    });
+
+  for (const width of [1280, 820]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(reader.url);
+    await expect(panel).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator(".card")).toHaveCount(3);
+    const [beside, shown] = [await left(), await row()];
+    expect(await line()).toEqual([true, true]);
+
+    await panel.click();
+    await expect(panel).toHaveAttribute("aria-pressed", "false");
+    await expect(folder).toBeHidden();
+    await expect(menu).toBeHidden();
+    expect(await left()).toBeLessThan(beside);
+    expect(await row()).toEqual(shown);
+    expect(await line()).toEqual([true, true]);
+
+    // The choice is kept.
+    await page.reload();
+    await expect(page.locator("#title")).toHaveText("All");
+    await expect(folder).toBeHidden();
+
+    await panel.click();
+    await expect(folder).toBeVisible();
+    expect(await row()).toEqual(shown);
+  }
+
+  // A narrow screen has no panel to hide.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(panel).toBeHidden();
+  await expect(menu).toBeVisible();
+});
+
+test("the heads of the side panel and of the view meet in one line on every view", async ({ page, reader }) => {
+  reader.entries(reader.source("News"), 5, 2);
+  // A Mac, and an iPad, whose buttons are larger for a finger.
+  const ipad = await reader.device({ viewport: { width: 1180, height: 820 }, hasTouch: true });
+  await page.setViewportSize({ width: 1180, height: 820 });
+  for (const [screen, coarse] of [
+    [page, false],
+    [ipad, true],
+  ] as const) {
+    expect(await screen.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(coarse);
+    for (const hidden of [false, true]) {
+      for (const [path, title] of [
+        ["/", "All"],
+        ["/search", "Search"],
+        ["/sources", "Sources"],
+        ["/bookmarks", "Bookmarks"],
+        ["/account", "Account"],
+      ]) {
+        await screen.goto(reader.url + path);
+        await expect(screen.locator("#title")).toHaveText(title);
+        const panel = screen.getByRole("button", { name: "Side panel" });
+        // The button is pressed while the panel is shown.
+        if ((await panel.getAttribute("aria-pressed")) === String(hidden)) await panel.click();
+        const where = `${path}, coarse: ${coarse}, panel hidden: ${hidden}`;
+        const bottom = (selector: string) =>
+          screen.locator(selector).evaluate((el) => el.getBoundingClientRect().bottom);
+        expect(await bottom(".top"), where).toBe(await bottom("#bar"));
+        // Under a hidden panel the line is the bar's alone.
+        const line = await screen.locator(".top").evaluate((el) => getComputedStyle(el).borderBottomColor);
+        expect(line === "rgba(0, 0, 0, 0)", where).toBe(hidden);
+      }
+    }
+  }
+});
+
+test("a long title gives way to the tools of the view, and the heads still meet", async ({ reader }) => {
+  const folder = reader.folder("Technology and everything around it");
+  const source = reader.source("News", folder);
+  reader.tag(source, "YouTube");
+  reader.entries(source, 60, 30);
+  const mini = await reader.device({ viewport: { width: 744, height: 1133 }, hasTouch: true });
+  await mini.goto(`${reader.url}/folder/${folder}?tag=YouTube`);
+  await expect(mini.locator("#title")).toHaveText("Technology and everything around it · YouTube");
+  await expect(mini.getByRole("button", { name: "Skip to newest" })).toBeVisible();
+  const bottom = (selector: string) => mini.locator(selector).evaluate((el) => el.getBoundingClientRect().bottom);
+  expect(await bottom(".top")).toBe(await bottom("#bar"));
+  expect(await mini.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+});
+
+test("a button begins where the text above it begins, and buttons side by side stand apart", async ({
+  page,
+  reader,
+}) => {
+  await reader.invite();
+  // The buttons of the page, not of the bar above it.
+  const button = (name: string) => page.locator("#main").getByRole("button", { name, exact: true });
+  const left = async (name: string) => (await button(name).boundingBox())!.x;
+  const right = async (name: string) => {
+    const box = (await button(name).boundingBox())!;
+    return box.x + box.width;
+  };
+
+  await page.goto(`${reader.url}/account`);
+  const edge = (await page.getByRole("heading", { name: "Devices" }).boundingBox())!.x;
+  expect(await left("Sign out")).toBe(edge);
+  expect(await left("New invitation")).toBe(edge);
+  expect(await left("Remove")).toBe((await right("New invitation")) + 24);
+
+  await page.goto(`${reader.url}/sources`);
+  const out = (await page.getByRole("link", { name: "Export OPML" }).boundingBox())!;
+  expect(out.x).toBe(edge);
+  expect(await left("Import OPML")).toBe(out.x + out.width + 24);
+});
+
+test("the side panel ends with the version and the commit that the server is built from", async ({ page, reader }) => {
+  await page.goto(reader.url);
+  const build = page.locator("#menu .build");
+  await expect(build).toHaveText(/^Version \d+\.\d+\.\d+ · [0-9a-f]{7}\+?$/);
+  await expect(build.getByRole("link")).toHaveAttribute(
+    "href",
+    /^https:\/\/github\.com\/dersergioni\/rundschau\/commit\/[0-9a-f]{40}$/,
+  );
+});
+
+test("the theme is that of the device until the reader chooses one", async ({ page, reader }) => {
+  const [light, dark] = ["rgb(243, 244, 245)", "rgb(21, 23, 26)"];
+  const paper = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto(reader.url);
+  const theme = page.getByRole("button", { name: "Theme" });
+  await expect(theme).toHaveAccessibleName("Theme: auto");
+  await expect(theme.locator(".auto")).toBeVisible();
+  expect(await paper()).toBe(dark);
+
+  await theme.click();
+  await expect(theme).toHaveAccessibleName("Theme: light");
+  await expect(theme.locator(".light")).toBeVisible();
+  await expect(theme.locator(".auto")).toBeHidden();
+  await expect(theme.locator(".dark")).toBeHidden();
+  expect(await paper()).toBe(light);
+  await page.reload();
+  await expect(theme).toHaveAccessibleName("Theme: light");
+  expect(await paper()).toBe(light);
+
+  await page.emulateMedia({ colorScheme: "light" });
+  await theme.click();
+  await expect(theme).toHaveAccessibleName("Theme: dark");
+  expect(await paper()).toBe(dark);
+  await theme.click();
+  await expect(theme).toHaveAccessibleName("Theme: auto");
+  expect(await paper()).toBe(light);
+});
+
+test("nothing reaches beyond the screen", async ({ page, reader }) => {
+  const long = "Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft and what came of it";
+  const source = reader.source(long, reader.folder("A folder with quite a long name"));
+  reader.tag(source, "Long reads about programming languages and tools");
+  reader.entries(source, 30, 10);
+  reader.pictures(source);
+  await page.goto(reader.url);
+  for (const look of ["compact", "pictures"]) {
+    await page.evaluate((all) => localStorage.setItem("looks", JSON.stringify({ all, own: {} })), look);
+    for (const [width, height] of SCREENS) {
+      await page.setViewportSize({ width, height });
+      for (const path of ["/", "/sources", "/account"]) {
+        await page.goto(reader.url + path);
+        await expect(page.locator(".card, .item").first()).toBeVisible();
+        const beyond = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        expect(await beyond(), `${path} at ${width}x${height}, ${look}`).toBeLessThanOrEqual(0);
+        if (path === "/account" && look === "compact") {
+          await page.getByRole("button", { name: "Invite a reader" }).click();
+          await expect(page.getByLabel("Link")).toBeVisible();
+          expect(await beyond(), `a link at ${width}x${height}`).toBeLessThanOrEqual(0);
+        }
+        if (path !== "/sources") continue;
+        // The source that is picked, and the question before it goes.
+        await page.locator(".name").click();
+        expect(await beyond(), `a picked source at ${width}x${height}`).toBeLessThanOrEqual(0);
+        await page.getByRole("button", { name: "Remove" }).click();
+        expect(await beyond(), `a source to remove at ${width}x${height}`).toBeLessThanOrEqual(0);
+      }
+    }
+  }
+});
+
+test("a timeline shows tiles with pictures when the reader chooses so", async ({ page, reader }) => {
+  const photo = reader.folder("Photo");
+  const story = reader.source("Photo story", photo);
+  reader.entries(story, 3);
+  reader.pictures(story);
+  const news = reader.source("News");
+  reader.entries(news, 2);
+  reader.described(news);
+  await page.goto(`${reader.url}/folder/${photo}`);
+  const pictures = page.getByRole("button", { name: "Pictures" });
+  const forAll = page.getByRole("button", { name: "For all" });
+  const drawn = () =>
+    page.locator(".picture").evaluateAll((all) => all.filter((p) => (p as HTMLImageElement).naturalWidth > 0).length);
+  await expect(page.locator(".card")).toHaveCount(3);
+  await expect(pictures).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator(".picture")).toHaveCount(0);
+  await expect(forAll).toBeHidden();
+
+  // The tiles stand side by side.
+  await pictures.click();
+  await expect(pictures).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(drawn).toBe(3);
+  const tops = await page.locator(".card").evaluateAll((all) => all.map((card) => card.getBoundingClientRect().top));
+  expect(new Set(tops).size).toBe(1);
+
+  // The look belongs to the folder, and it is kept.
+  await page.reload();
+  await expect(page.locator(".picture")).toHaveCount(3);
+  await page.getByRole("link", { name: "All", exact: true }).click();
+  await expect(page.locator(".card")).toHaveCount(5);
+  await expect(page.locator(".picture")).toHaveCount(0);
+  await expect(pictures).toHaveAttribute("aria-pressed", "false");
+
+  // "For all" is offered after a change of the look, and gives that look to every view.
+  await expect(forAll).toBeHidden();
+  await pictures.click();
+  await expect(page.locator(".card.pictures")).toHaveCount(5);
+  await forAll.click();
+  await expect(forAll).toBeHidden();
+  await page.getByRole("link", { name: "Photo", exact: true }).click();
+  await expect(page.locator(".picture")).toHaveCount(3);
+  await page.getByRole("link", { name: "All", exact: true }).click();
+  await expect(page.locator(".card.pictures")).toHaveCount(5);
+  await expect(page.locator(".picture")).toHaveCount(3);
+  await expect(forAll).toBeHidden();
+
+  // An entry without a picture has its description in the place of one, and the place is the same.
+  await expect(page.locator(".about")).toHaveText(["About News 1", "About News 2"]);
+  const places = await page
+    .locator(".media")
+    .evaluateAll((all) => all.map((place) => `${place.clientWidth}x${place.clientHeight}`));
+  expect(new Set(places).size).toBe(1);
+
+  // Another device has looks of its own.
+  const other = await reader.device();
+  await other.goto(`${reader.url}/folder/${photo}`);
+  await expect(other.locator(".card")).toHaveCount(3);
+  await expect(other.locator(".card.pictures")).toHaveCount(0);
+});
+
+test("the page under the open menu does not scroll", async ({ page, reader }) => {
+  reader.entries(reader.source("News"), 90, 30);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(reader.url);
+  await expect(page.locator(".card").first()).toBeAttached();
+  const menu = page.getByRole("button", { name: "menu" });
+  const scrolled = () => page.evaluate(() => window.scrollY);
+  const before = await scrolled();
+
+  await menu.click();
+  await page.mouse.move(200, 600);
+  await page.mouse.wheel(0, 600);
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 300)));
+  expect(await scrolled()).toBe(before);
+  expect(await reader.unseen()).toHaveLength(60);
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await expect(menu).toBeFocused();
+});
+
+test("what a feed says is shown as text", async ({ page, reader }) => {
+  const markup = '<img src=x onerror="window.broken = 1">';
+  const source = reader.source(markup, reader.folder(markup));
+  reader.entries(source, 3);
+  reader.pictures(source);
+  await page.goto(reader.url);
+  await page.evaluate(() => localStorage.setItem("looks", JSON.stringify({ all: "pictures", own: {} })));
+  for (const path of ["/", "/sources"]) {
+    await page.goto(reader.url + path);
+    await expect(page.getByText(markup).first()).toBeVisible();
+  }
+  await page.locator(".name").click();
+  await page.getByRole("button", { name: "Remove" }).click();
+  await expect(page.getByText(`Remove ${markup}?`)).toBeVisible();
+  expect(await page.evaluate(() => (window as { broken?: number }).broken)).toBeUndefined();
+});

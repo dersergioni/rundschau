@@ -1,0 +1,301 @@
+import type { Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { expect, test } from "./reader.js";
+
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+/** The titles of the sources that stand under a folder. */
+const under = (page: Page, folder: string) =>
+  page
+    .locator("section")
+    .filter({ has: page.getByRole("heading", { name: folder, exact: true }) })
+    .locator(".name");
+
+test("the list of sources tells when the server last fetched and last copied its database", async ({
+  page,
+  reader,
+}) => {
+  // The feed was fetched when it was added, and the database is copied when
+  // the server starts. A time of today is shown as a clock.
+  reader.source("News");
+  await expect(async () => {
+    await page.goto(`${reader.url}/sources`);
+    await expect(page.locator(".health")).toHaveText(/^Last round of fetching: \d\d:\d\d\. Last backup: \d\d:\d\d\.$/, {
+      timeout: 1000,
+    });
+  }).toPass();
+});
+
+test("the sources stand under their folders", async ({ page, reader }) => {
+  reader.source("News");
+  reader.source("Photo story", reader.folder("Photo"));
+  await page.goto(`${reader.url}/sources`);
+  await expect(page).toHaveTitle("Sources - rundschau");
+  await expect(under(page, "Default")).toHaveText(["News"]);
+  await expect(under(page, "Photo")).toHaveText(["Photo story"]);
+});
+
+test("the Shorts of YouTube come into the timeline when the reader shows them", async ({ page, reader }) => {
+  reader.entries(reader.source("News"), 1);
+  const channel = reader.source("Channel");
+  reader.entries(channel, 2);
+  reader.shorts(channel);
+  await page.goto(reader.url);
+  await expect(page.locator(".card .headline")).toHaveText(["News 1"]);
+
+  await page.getByRole("link", { name: "Sources" }).click();
+  await expect(page.locator(".sources")).toContainText("YouTube Shorts are hidden");
+  await button(page, "Show").click();
+  await expect(page.locator(".sources")).toContainText("YouTube Shorts are shown");
+  await page.getByRole("link", { name: "All" }).click();
+  await expect(page.locator(".card .headline")).toHaveText(["News 1", "Channel 1", "Channel 2"]);
+});
+
+test("a source that the reader picks gets a new title and a new folder", async ({ page, reader }) => {
+  reader.folder("Photo");
+  reader.source("News");
+  await page.goto(`${reader.url}/sources`);
+
+  await button(page, "News").click();
+  await page.getByLabel("Title of the source").fill("Daily news");
+  await page.keyboard.press("Enter");
+  await page.getByLabel("Folder of the source").selectOption({ label: "Photo" });
+  await button(page, "Done").click();
+  await expect(under(page, "Photo")).toHaveText(["Daily news"]);
+  await expect(under(page, "Default")).toHaveCount(0);
+});
+
+test("a press and a word that are under way outlast a change of the source", async ({ page, reader }) => {
+  const photo = reader.folder("Photo");
+  for (const source of [reader.source("News"), reader.source("Photo story", photo)]) reader.tag(source, "Daily");
+  await page.goto(`${reader.url}/sources`);
+  await button(page, "News").click();
+  const title = page.getByLabel("Title of the source");
+  await title.fill("Daily news");
+  // The button is let go after the change of the title has been answered.
+  await button(page, "Done").click({ delay: 300 });
+  await expect(page.locator(".picked")).toHaveCount(0);
+  await expect(under(page, "Default")).toHaveText(["Daily news"]);
+
+  await button(page, "Daily news").click();
+  await button(page, "Daily").click();
+  await title.focus();
+  await title.evaluate((field: HTMLInputElement) => field.setSelectionRange(99, 99));
+  await page.keyboard.type(" of the week", { delay: 30 });
+  await expect(title).toHaveValue("Daily news of the week");
+  await expect(button(page, "Daily")).toHaveAttribute("aria-pressed", "false");
+});
+
+test("the focus stays on the source that the reader changes", async ({ page, reader }) => {
+  reader.source("Clip");
+  reader.source("News");
+  await page.goto(`${reader.url}/sources`);
+  const row = page.locator(".item").filter({ has: page.getByLabel("Title of the source") });
+  const press = async (name: string) => {
+    await button(page, name).focus();
+    await page.keyboard.press("Enter");
+  };
+  await press("News");
+  await expect(row).toBeFocused();
+  await press("Remove");
+  await expect(page.locator(".picked")).toBeFocused();
+  await press("Keep");
+  await expect(row).toBeFocused();
+  await page.getByLabel("Title of the source").fill("Daily news");
+  await page.keyboard.press("Enter");
+  await expect(page.getByLabel("Title of the source")).toBeFocused();
+  await press("Done");
+  await expect(page.locator(".item").filter({ hasText: "Daily news" })).toBeFocused();
+});
+
+test("a source goes only when the reader confirms it, and its unseen entries leave the timeline", async ({
+  page,
+  reader,
+}) => {
+  reader.entries(reader.source("News"), 3);
+  await page.goto(`${reader.url}/sources`);
+
+  await button(page, "News").click();
+  await button(page, "Remove").click();
+  await expect(page.locator(".item")).toContainText("Remove News? Its unseen entries leave the timeline.");
+  await button(page, "Keep").click();
+  expect(await reader.unseen()).toHaveLength(3);
+
+  await button(page, "Remove").click();
+  await button(page, "Remove").click();
+  await expect(page.locator(".item")).toHaveCount(0);
+  expect(await reader.unseen()).toHaveLength(0);
+});
+
+test("the reader chooses among the feeds that the server finds at a site", async ({ page, reader }) => {
+  const photo = reader.folder("Photo");
+  const long = "Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft";
+  const feeds = [
+    {
+      feed_url: "https://example.org/feed",
+      title: `Example ${long}`,
+      origin: "declared",
+      kind: "articles",
+      per_week: 12.4,
+      last_entry_at: Math.floor(Date.now() / 1000) - 3 * 24 * 60 * 60,
+      headlines: ["One", "Two", `Three ${long} ${long}`],
+    },
+    {
+      feed_url: "https://example.org/comments/feed",
+      title: "Comments on Example",
+      origin: "declared",
+      kind: "comments",
+      per_week: 0.3,
+      last_entry_at: null,
+      headlines: [],
+    },
+  ];
+  // The server of the tests asks no site, so its answers are given here.
+  const asked: unknown[] = [];
+  await page.route("**/api/find-feeds", (route) => {
+    asked.push(route.request().postDataJSON());
+    return route.fulfill({ json: feeds });
+  });
+  await page.route("**/api/sources", (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    asked.push(route.request().postDataJSON());
+    return route.fulfill({ status: 204 });
+  });
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.goto(`${reader.url}/sources`);
+  const address = page.getByPlaceholder("Site or YouTube channel address");
+  await address.fill("example.org");
+  await page.getByLabel("Folder of the new source").selectOption({ label: "Photo" });
+  await button(page, "Find").click();
+
+  const found = page.locator(".found .item");
+  await expect(found).toHaveCount(2);
+  await expect(found.first().locator("strong")).toHaveText(`Example ${long}`);
+  await expect(found.first().locator(".address").first()).toHaveText(
+    /^declared by the site · articles · about 12 a week · last entry: \d.+$/,
+  );
+  await expect(found.first().locator(".latest")).toHaveText(["One", "Two", `Three ${long} ${long}`]);
+  await expect(found.nth(1).locator(".address").first()).toHaveText("declared by the site · comments · under 1 a week");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+
+  // A feed goes into the folder that is chosen, and the others stay to choose from.
+  await found.first().getByRole("button", { name: "Add" }).click();
+  await expect(found.first()).toContainText("Added");
+  await expect(found.getByRole("button", { name: "Add" })).toHaveCount(1);
+  expect(asked).toEqual([{ address: "example.org" }, { feed_url: "https://example.org/feed", folder_id: photo }]);
+  await button(page, "Done").click();
+  await expect(found).toHaveCount(0);
+  await expect(address).toHaveValue("");
+
+  // With the last feed of a site added, the list closes by itself.
+  feeds.pop();
+  await address.fill("example.org");
+  await button(page, "Find").click();
+  await found.getByRole("button", { name: "Add" }).click();
+  await expect(found).toHaveCount(0);
+  await expect(address).toHaveValue("");
+
+  // An address without a feed stays, for the reader to mend it.
+  feeds.pop();
+  await address.fill("example.org/nothing");
+  await button(page, "Find").click();
+  await expect(page.locator(".sources .note")).toHaveText(
+    "No feed found at this address. If the site links one as RSS or Atom, give the address of that link.",
+  );
+  await expect(address).toHaveValue("example.org/nothing");
+});
+
+test("the sources leave as an OPML file and come in from one", async ({ page, reader }) => {
+  reader.source("News");
+  reader.source("Photo story", reader.folder("Photo"));
+  await page.goto(`${reader.url}/sources`);
+
+  const downloaded = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Export OPML", exact: true }).click();
+  const download = await downloaded;
+  expect(download.suggestedFilename()).toBe("rundschau.opml");
+  const kept = readFileSync(await download.path(), "utf8");
+  expect(kept).toContain('<outline type="rss" text="News" title="News" xmlUrl="https://example.org/News"/>');
+  expect(kept).toContain('<outline text="Photo" title="Photo">');
+
+  // A file of another program brings its folders. The feeds are on this
+  // machine, so the server of the test asks none of them.
+  const file = `<?xml version="1.0"?>
+    <opml version="1.0"><body>
+      <outline text="News" xmlUrl="https://example.org/News"/>
+      <outline text="Music">
+        <outline text="Song" xmlUrl="http://127.0.0.1:9/song"/>
+        <outline text="Hymn" xmlUrl="http://127.0.0.1:9/hymn"/>
+        <outline text="Old style" xmlUrl="feed://127.0.0.1:9/old"/>
+      </outline>
+    </body></opml>`;
+  /** Gives the import a file, as the reader does in the dialog. */
+  const choose = async (name: string, text: string) => {
+    const chooser = page.waitForEvent("filechooser");
+    await button(page, "Import OPML").click();
+    await (await chooser).setFiles({ name, mimeType: "text/plain", buffer: Buffer.from(text) });
+  };
+  await choose("feeds.opml", file);
+  await expect(page.locator(".told")).toHaveText(
+    "2 sources added, 1 already here. Left out, without an http or https address: feed://127.0.0.1:9/old.",
+  );
+  await expect(under(page, "Music")).toHaveText(["Hymn", "Song"]);
+  await expect(page.locator("#folders nav a")).toHaveText(["All", "Default", "Photo", "Music"]);
+
+  await choose("page.html", "<html></html>");
+  await expect(page.locator(".told")).toHaveText("Failed: the file is not OPML");
+});
+
+test("an address that is refused stays in its field", async ({ page, reader }) => {
+  await page.goto(`${reader.url}/sources`);
+  const address = page.getByPlaceholder("Site or YouTube channel address");
+  // The server asks only public addresses, and this one is the reader's own.
+  await address.fill(`${reader.url}/feed`);
+  await button(page, "Find").click();
+  await expect(page.locator(".sources .note")).toContainText("Failed: ");
+  await expect(address).toHaveValue(`${reader.url}/feed`);
+  await expect(button(page, "Find")).toBeEnabled();
+});
+
+test("a change that does not reach the server says so beside it", async ({ page, reader }) => {
+  reader.source("News");
+  await page.goto(`${reader.url}/sources`);
+  await button(page, "News").click();
+
+  await page.route("**/api/sources/*", (route) => route.abort());
+  await page.getByLabel("Title of the source").fill("Daily news");
+  await page.keyboard.press("Enter");
+  const picked = page.locator(".picked");
+  await expect(picked.locator(".note")).toHaveText("Failed: the server does not answer");
+  await expect(page.getByLabel("Title of the source")).toHaveValue("News");
+  await picked.getByRole("button", { name: "Remove" }).click();
+  await picked.getByRole("button", { name: "Remove" }).click();
+  await expect(picked.locator(".note")).toHaveText("Failed: the server does not answer");
+});
+
+test("a source that has failed for more than a day says so", async ({ page, reader }) => {
+  reader.failing(reader.source("Gone"), 25, "HTTP 404");
+  reader.failing(reader.source("Slow"), 1, "timed out");
+  await page.goto(`${reader.url}/sources`);
+  await expect(page.locator(".item")).toHaveCount(2);
+  await expect(page.locator(".failing")).toHaveCount(1);
+  await expect(page.locator(".item").filter({ hasText: "Gone" }).locator(".failing")).toContainText("HTTP 404");
+});
+
+test("a change of the folders leaves the list of sources as the reader has it", async ({ page, reader }) => {
+  reader.source("News");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${reader.url}/sources`);
+  await page.getByPlaceholder("Site or YouTube channel address").fill("https://example.org/half-typed");
+
+  await page.getByRole("button", { name: "menu" }).click();
+  await button(page, "Edit folders").click();
+  await page.getByPlaceholder("New folder").fill("Photo");
+  await page.keyboard.press("Enter");
+  // The menu stays open, and the field takes the next folder.
+  await expect(button(page, "Photo")).toBeVisible();
+  await expect(page.getByPlaceholder("New folder")).toBeFocused();
+
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("heading", { name: "Photo" })).toBeVisible();
+  await expect(page.getByPlaceholder("Site or YouTube channel address")).toHaveValue("https://example.org/half-typed");
+});

@@ -1,0 +1,39 @@
+[package]
+name = "rundschau"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "A minimalist feed reader you host yourself: one binary, one SQLite file, reading in the browser"
+license = "MIT"
+repository = "https://github.com/dersergioni/rundschau"
+
+[dependencies]
+argon2 = "0.6.0"
+axum = "0.8"
+feed-rs = "3.1"
+getrandom = "0.4.4"
+html-escape = "0.3"
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+mediatype = "0.23"
+quick-xml = "0.42"
+reqwest = { version = "0.13", features = ["gzip", "brotli"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
+rust-stemmers = "1.2.0"
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.11.3"
+tokio = { version = "1", features = ["fs", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+url = "2"
+
+[dev-dependencies]
+serde_json = "1"
+
+# A password hash is slow by design, and without this the tests wait for it.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+
+# feed-rs 3.1.0 with the changes in vendor/feed-rs.patch.
+[patch.crates-io]
+feed-rs = { path = "vendor/feed-rs" }

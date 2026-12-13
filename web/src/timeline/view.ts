@@ -1,0 +1,436 @@
+import { Card, Marked, More, Older, Opened, Refused, ask, post, renewPage, untilAnswered } from "../api.js";
+import { cardFocus, cardRow } from "../card.js";
+import { element } from "../dom.js";
+import { lookOf, oneLook, setLook, setLookOfAll } from "../looks.js";
+import type { Frame } from "../shell.js";
+import { when } from "../time.js";
+import { inTurn } from "../turn.js";
+import { Timeline } from "./model.js";
+
+/** Older seen entries are loaded this many pixels before the reader reaches them. */
+const OLDER_WITHIN = 1500;
+/** Further unseen entries are loaded this many pixels before the reader reaches them. */
+const MORE_WITHIN = 2500;
+/** At the end of the timeline the server is asked for news at most this often, in ms. */
+const ASK_AGAIN_AFTER = 30_000;
+/** The page opens with this many seen entries above the reading position. */
+const SEEN_ABOVE = 2;
+/** A view that has waited this long for its turn says so, in ms. */
+const WAITING_AFTER = 1000;
+
+const PICTURES = `<svg viewBox="0 0 18 18" aria-hidden="true"><path class="frame" d="M2.75 2.75h5v5h-5zM10.25 2.75h5v5h-5zM2.75 10.25h5v5h-5zM10.25 10.25h5v5h-5z" /></svg>`;
+
+/**
+ * Shows the common timeline or the timeline of one folder, each narrowed by
+ * a tag when one is given. Gives what there is to do when the menu that
+ * lay over the timeline has closed.
+ */
+export function showTimeline(folder: number | null, tag: string | null, frame: Frame): () => void {
+  const { main, tools, signal } = frame;
+  const query = new URLSearchParams();
+  if (folder !== null) query.set("folder", String(folder));
+  if (tag !== null) query.set("tag", tag);
+  // What each address of the view begins its query with.
+  const view = query.toString() ? `${query}&` : "";
+  const timeline = new Timeline();
+
+  const list = element("ol", "cards");
+  const end = element("p", "end");
+  main.replaceChildren(list, end);
+
+  // The line at the place where the reading position was when the view was loaded.
+  const mark = element("li", "mark");
+  mark.role = "separator";
+  mark.ariaLabel = "Unseen from here";
+
+  // The look of this timeline, and the button that gives it to every timeline.
+  const pictures = element("button", "icon");
+  pictures.innerHTML = PICTURES;
+  pictures.setAttribute("aria-label", "Pictures");
+  pictures.title = "Tiles with pictures";
+  const forAll = element("button", "for-all", "For all");
+  forAll.title = "Give every timeline this look";
+  forAll.hidden = true;
+  const looks = element("span", "looks");
+  looks.append(pictures, forAll);
+  let look = lookOf(folder);
+  // Whether the reader has changed the look here: "For all" is offered after that.
+  let lookChanged = false;
+
+  // The way back has one place in the bar: "Read from here" while the top
+  // edge is above the reading position, and otherwise "Undo" while the last
+  // skip can be undone.
+  const undo = element("button", "", "Undo");
+  const from = element("button", "", "Read from here");
+  const back = element("span", "back");
+  back.append(undo, from);
+  let undoable = false;
+  let above = false;
+  // Shown while there is something to skip.
+  const newest = element("button", "newest", "Skip to newest");
+  newest.hidden = true;
+  tools.replaceChildren(looks, back, newest);
+  showWayBack();
+
+  // The rows of the cards of the timeline, in their order.
+  let rows: HTMLElement[] = [];
+  let loadingOlder = false;
+  let loadingMore = false;
+  let asked = 0;
+  // The element at the top edge, its distance from the edge and its height, kept when the layout changes.
+  type Held = { el: Element; offset: number; height: number };
+  let held: Held | null = null;
+  // What `held` was when the view was loaded.
+  let rest: Held = { el: end, offset: 0, height: 0 };
+  // Whether a card has passed the top edge since the view was loaded.
+  let marked = false;
+  // The row that `align` has moved from the start of its line of tiles.
+  let indented: HTMLElement | null = null;
+
+  /** A step of the talk with the server. A view that the reader has left takes no further step. */
+  function step(job: () => Promise<void>): void {
+    inTurn(async () => {
+      if (signal.aborted) return;
+      await job().catch((e) => {
+        if (!signal.aborted) throw e;
+      });
+    });
+  }
+
+  function row(card: Card): HTMLElement {
+    const el = cardRow(card, look);
+    if (card.place !== null) el.classList.add("seen");
+    return el;
+  }
+
+  /** What stands under the last row. A timeline without entries sends the reader to the sources. */
+  function tellEnd(): void {
+    if (rows.length > 0) {
+      // Until the rest of the unseen entries is loaded, nothing stands there.
+      end.textContent = timeline.moreLeft ? "" : "Nothing more has come";
+      return;
+    }
+    const add = element("a", "", "Add a source");
+    add.href = "/sources";
+    end.replaceChildren(
+      "Nothing has come yet. A source brings the entries published since the day before it was added. ",
+      add,
+    );
+  }
+
+  /** Loads the view and puts the reading position at the top edge. */
+  async function load(): Promise<void> {
+    if (renewPage()) return;
+    const opened = await ask<Opened>(`/api/timeline?${view}`, signal);
+    if (signal.aborted) return;
+    timeline.open(opened);
+    undoable = opened.undo;
+    showLook();
+
+    rows = timeline.cards.map(row);
+    list.replaceChildren(...rows);
+    if (timeline.unseenFrom > 0) list.insertBefore(mark, rows[timeline.unseenFrom] ?? null);
+    align();
+    tellEnd();
+
+    // With less than a screen of unseen entries the page stops at its end, short of this.
+    const first = rows[Math.max(timeline.unseenFrom - SEEN_ABOVE, 0)] ?? end;
+    window.scrollBy(0, first.getBoundingClientRect().top - frame.edge());
+    marked = false;
+    hold();
+    if (held) rest = { ...held };
+    above = false;
+    showWayBack();
+    seeEnd();
+    newest.hidden = !timeline.unseenLeft;
+  }
+
+  /** Loads the view again after another device has changed it, and the folders, which it may have changed too. */
+  async function reload(): Promise<void> {
+    void frame.reloadFolders();
+    await load();
+  }
+
+  /** Asks the server what has come and adds it after the rows of the page. */
+  async function loadMore(): Promise<void> {
+    const { time, id, head } = timeline.after;
+    const more = await ask<More>(`/api/timeline/more?${view}time=${time}&id=${id}&head=${head}`, signal);
+    asked = Date.now();
+    if (signal.aborted) return;
+    const cards = timeline.append(more);
+    if (cards === null) {
+      await reload();
+      return;
+    }
+    const added = cards.map(row);
+    rows.push(...added);
+    list.append(...added);
+    tellEnd();
+    seeEnd();
+    newest.hidden = !timeline.unseenLeft;
+  }
+
+  function more(now = false): void {
+    if (loadingMore) return;
+    if (!now && !timeline.moreLeft && Date.now() - asked < ASK_AGAIN_AFTER) return;
+    loadingMore = true;
+    step(() => loadMore().finally(() => (loadingMore = false)));
+  }
+
+  /** Loads the seen entries before the first row and keeps the page where it is. */
+  function older(): void {
+    if (loadingOlder) return;
+    loadingOlder = true;
+    step(async () => {
+      try {
+        const before = timeline.before;
+        if (rows.length === 0 || before === null) return;
+        const older = await ask<Older>(`/api/timeline/older?${view}before=${before}`, signal);
+        if (signal.aborted) return;
+        const added = older.cards.map(row);
+        // Taken after the answer: a change of the look meanwhile draws every row anew.
+        const first = rows[0]!;
+        const y = first.getBoundingClientRect().top;
+        list.prepend(...added);
+        rows.unshift(...added);
+        align();
+        window.scrollBy(0, first.getBoundingClientRect().top - y);
+        timeline.prepend(older);
+      } finally {
+        loadingOlder = false;
+      }
+    });
+  }
+
+  /**
+   * Sends the reports that wait. The reader may leave meanwhile, and they
+   * are sent all the same: what comes after them in turn builds on them.
+   */
+  function send(): void {
+    undoable = false;
+    showWayBack();
+    inTurn(async () => {
+      const told = await timeline.send((ids, rev) => untilAnswered(() => post<Marked>("/api/seen", { ids, rev })));
+      if (signal.aborted) return;
+      if (told === "stale") await reload();
+      else if (told === "news") await loadMore();
+    });
+  }
+
+  /**
+   * With the end of the timeline on the screen, every entry on the screen is
+   * seen. A hidden page has nothing on the screen, and neither has one that
+   * lies under the open menu.
+   */
+  function seeEnd(): void {
+    if (document.hidden || main.closest("[inert]")) return;
+    if (end.getBoundingClientRect().bottom <= window.innerHeight + 1 && timeline.seeEnd()) send();
+  }
+
+  /** Marks the cards that the scrolling has moved past the top edge. */
+  function check(): void {
+    const top = frame.edge();
+    let to = timeline.unseenFrom;
+    while (to < rows.length && rows[to].getBoundingClientRect().bottom <= top) to++;
+    if (to > timeline.unseenFrom) {
+      for (const el of rows.slice(timeline.unseenFrom, to)) el.classList.add("seen");
+      marked = true;
+      if (timeline.pass(to)) send();
+    }
+    seeEnd();
+    newest.hidden = !timeline.unseenLeft;
+    hold();
+    if (timeline.olderLeft && window.scrollY < OLDER_WITHIN) older();
+    if (end.getBoundingClientRect().top - window.innerHeight < MORE_WITHIN) more();
+  }
+
+  /** The index of the row at the top edge: the first one that has not passed it. */
+  function topRow(): number {
+    const top = frame.edge();
+    let low = 0;
+    let high = rows.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (rows[middle].getBoundingClientRect().bottom > top) high = middle;
+      else low = middle + 1;
+    }
+    return low;
+  }
+
+  /** Remembers the row at the top edge, and offers "read from here" when the reader has scrolled back. */
+  function hold(): void {
+    const top = frame.edge();
+    const at = topRow();
+    const el = rows[at] ?? end;
+    const box = el.getBoundingClientRect();
+    held = { el, offset: box.top - top, height: box.height };
+    // The seen rows that the page itself shows above the reading position do not count.
+    const asLoaded = !marked && rest.el.getBoundingClientRect().top - top < rest.offset + 1;
+    above = at < timeline.unseenFrom && !asLoaded;
+    showWayBack();
+  }
+
+  function showWayBack(): void {
+    from.hidden = !above;
+    undo.hidden = above || !undoable;
+  }
+
+  /**
+   * The tiles before the line of the reading position fill their lines from
+   * the end: older ones that join above them move none of them sideways.
+   */
+  function align(): void {
+    if (indented) indented.style.gridColumnStart = "";
+    indented = null;
+    const before = Array.prototype.indexOf.call(list.children, mark);
+    if (look !== "pictures" || before <= 0) return;
+    const columns = getComputedStyle(list).gridTemplateColumns.split(" ").length;
+    indented = rows[0];
+    indented.style.gridColumnStart = String(((columns - (before % columns)) % columns) + 1);
+  }
+
+  /** Puts the remembered row back when the layout has moved it. */
+  function keep(): void {
+    if (!held) return;
+    const box = held.el.getBoundingClientRect();
+    // A row that the edge cuts keeps its share above the edge: one that has
+    // become shorter does not pass the edge by that.
+    const cut = held.offset < 0 && held.height > 0;
+    const offset = cut ? (held.offset * box.height) / held.height : held.offset;
+    held = { el: held.el, offset, height: box.height };
+    const moved = box.top - frame.edge() - offset;
+    if (Math.abs(moved) >= 1) window.scrollBy(0, moved);
+  }
+
+  /** Shows which look the timeline has, and after a change offers it to the other timelines that have another. */
+  function showLook(): void {
+    pictures.setAttribute("aria-pressed", String(look === "pictures"));
+    list.classList.toggle("tiles", look === "pictures");
+    forAll.hidden = !lookChanged || oneLook();
+  }
+
+  /** A time shown as a clock becomes a date when its day is over. */
+  function tellTimesAgain(): void {
+    for (const time of list.querySelectorAll("time")) {
+      time.textContent = when(Date.parse(time.dateTime) / 1000);
+    }
+  }
+
+  // The rows are drawn anew where they are, and the row at the top edge stays there.
+  pictures.onclick = () => {
+    look = look === "pictures" ? "compact" : "pictures";
+    setLook(folder, look);
+    lookChanged = true;
+    showLook();
+    rows = rows.map((old, at) => {
+      const el = row(timeline.cards[at]);
+      el.classList.toggle("seen", old.classList.contains("seen"));
+      old.replaceWith(el);
+      for (const kept of [held, rest]) if (kept?.el === old) kept.el = el;
+      return el;
+    });
+    align();
+    keep();
+  };
+
+  forAll.onclick = () => {
+    setLookOfAll(look);
+    const focused = document.activeElement === forAll;
+    forAll.hidden = true;
+    if (focused) pictures.focus();
+  };
+
+  // Whether a press that moves the reading position waits for its turn.
+  let moving = false;
+
+  /**
+   * Moves the reading position and loads the view anew. The press waits its
+   * turn behind the reports, and until it has had it another press does
+   * nothing. A view that the server refuses to move shows what is no longer
+   * so, and is loaded anew as well.
+   */
+  function move(change: () => Promise<void>): void {
+    if (moving) return;
+    moving = true;
+    const pressed = [undo, from, newest].find((b) => b === document.activeElement);
+    step(async () => {
+      try {
+        await change();
+      } catch (e) {
+        if (!(e instanceof Refused)) throw e;
+      } finally {
+        moving = false;
+      }
+      await load();
+      // The focus of a button that the view has hidden goes on to the reading
+      // position, or at the end of the timeline to a button that is left.
+      const lost = document.activeElement === pressed || document.activeElement === document.body;
+      const next = cardFocus(rows[timeline.unseenFrom]) ?? [undo, newest].find((b) => !b.hidden);
+      if (pressed?.hidden && lost) next?.focus({ preventScroll: true });
+    });
+  }
+
+  newest.onclick = () => move(() => post("/api/to-newest", { folder, tag, head: timeline.head, rev: timeline.rev }));
+  from.onclick = () => {
+    // The row at the top edge at the press, whenever the turn of the press comes.
+    const at = topRow();
+    if (at >= timeline.unseenFrom) return;
+    const { id } = timeline.cards[at];
+    move(() => post("/api/read-from", { folder, tag, id }));
+  };
+  undo.onclick = () => move(() => post("/api/undo"));
+
+  let framed = false;
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (framed) return;
+      framed = true;
+      requestAnimationFrame(() => {
+        framed = false;
+        if (!signal.aborted) check();
+      });
+    },
+    { passive: true, signal },
+  );
+  // A reading column of another width wraps the headlines anew, and has room for another number of tiles.
+  let width = main.clientWidth;
+  const column = new ResizeObserver(() => {
+    if (main.clientWidth === width) return;
+    width = main.clientWidth;
+    align();
+    keep();
+  });
+  column.observe(main);
+  signal.addEventListener("abort", () => column.disconnect());
+  // A typeface that arrives late wraps the headlines anew.
+  document.fonts.addEventListener("loadingdone", keep, { signal });
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      if (document.hidden) return;
+      tellTimesAgain();
+      // A date is longer than a clock, and may have wrapped a line.
+      keep();
+      more(true);
+    },
+    { signal },
+  );
+  window.addEventListener(
+    "pageshow",
+    (e) => {
+      if (e.persisted) more(true);
+    },
+    { signal },
+  );
+
+  // The view opens after the reports of the view before it.
+  const waiting = setTimeout(() => {
+    if (!signal.aborted) end.textContent = "Waiting for the server";
+  }, WAITING_AFTER);
+  step(async () => {
+    await load();
+    clearTimeout(waiting);
+  });
+  return check;
+}
