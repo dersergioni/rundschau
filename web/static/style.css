@@ -18,6 +18,8 @@
   --ink: light-dark(#1c1f22, #e4e6e9);
   --muted: light-dark(#5a5f66, #a0a5ac);
   --line: light-dark(#a8acb1, #50555b);
+  /* The ground of a field and of the place of a picture. */
+  --fill: color-mix(in srgb, var(--line) 30%, transparent);
   --focus: light-dark(#044f67, #6aa9c4);
   /* The one colour of the product. It marks the place where the reading stopped, and its tint what the reader has bookmarked. */
   --place: light-dark(#739b6a, #88b17e);
@@ -133,11 +135,12 @@ button:disabled {
   stroke-linejoin: round;
 }
 
-/* A field is a line to write on. */
+/* A field is a place to write in. Lines are left to the rows of a list. */
 input,
 select {
-  padding: 0 2px;
-  border-bottom: 1.5px solid var(--line);
+  padding: 0 10px;
+  background-color: var(--fill);
+  border-radius: 8px;
 }
 
 ::placeholder {
@@ -148,8 +151,7 @@ select {
 input:focus-visible,
 select:focus-visible {
   outline: 0;
-  border-bottom-color: var(--ink);
-  box-shadow: 0 1px 0 var(--ink);
+  box-shadow: inset 0 0 0 1.5px var(--ink);
 }
 
 /* A box to tick is the browser's own, in the ink of the page. */
@@ -206,6 +208,7 @@ select {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex: none;
   height: var(--top);
   padding: 0 16px;
   border-bottom: 1px solid var(--line);
@@ -843,7 +846,7 @@ select {
 .media {
   height: round(56.25cqi, 1px);
   overflow: hidden;
-  background: color-mix(in srgb, var(--line) 30%, transparent);
+  background: var(--fill);
   border-radius: 8px;
 }
 
@@ -1052,10 +1055,11 @@ select {
   min-width: 0;
 }
 
-/* A long folder name leaves the address field its room. */
-.add select {
-  min-width: 0;
-  max-width: 40%;
+/* The two rows of fields on the page of the sources have their edges in common. */
+.fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 180px 140px;
+  gap: 8px;
 }
 
 /* The feeds found at the address, between the field and the list of sources. */
@@ -1084,14 +1088,32 @@ select {
   margin-top: 0;
 }
 
-/* In a long folder its name stays in sight under the head of the page. */
-.sources section > .heading {
+/* A heading with the number of the sources under it. */
+.headed {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 40px 0 4px;
+}
+
+.headed .heading {
+  margin: 0;
+}
+
+.headed span {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* The name of a folder is the landmark of the list. In a long folder it stays in sight under the head of the page. */
+.sources section > .headed {
   position: sticky;
   top: var(--top);
-  margin: 20px 0 0;
-  padding-block: 4px;
+  margin: 28px 0 0;
+  padding-block: 6px;
+  font-size: 20px;
+  line-height: 28px;
   background: var(--bg);
-  border-bottom: 1px solid var(--line);
 }
 
 /* What takes the focus comes to stand clear of that name too. */
@@ -1171,7 +1193,7 @@ select {
 }
 
 .item .tags form {
-  flex: 1 0 240px;
+  flex: 0 1 300px;
   flex-wrap: nowrap;
   align-items: center;
   margin: 0;
@@ -1240,11 +1262,11 @@ select {
 }
 
 @media (max-width: 729.98px) {
-  .add {
-    flex-wrap: wrap;
+  .fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .add input {
-    flex-basis: 100%;
+  .fields input {
+    grid-column: 1 / -1;
   }
 }

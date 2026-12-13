@@ -15,6 +15,13 @@ const sources = (n: number) => (n === 1 ? "1 source" : `${n} sources`);
 /** An option of a list to choose from: its value and its name. */
 type Choice = [value: string, name: string];
 
+/** A heading with the number of the sources under it. */
+function headed(name: string, count: HTMLElement): HTMLElement {
+  const row = element("div", "headed");
+  row.append(element("h2", "heading", name), count);
+  return row;
+}
+
 /** Gives a list its options. What is chosen stays so while it is there. */
 function fill(select: HTMLSelectElement, options: Choice[], chosen = select.value): void {
   select.replaceChildren(...options.map(([value, name]) => new Option(name, value)));
@@ -63,7 +70,7 @@ export function showSources(frame: Frame): () => Promise<void> {
   const words = exactField("Name, address or tag");
   const ofFolder = element("select");
   const ofTag = element("select");
-  const left = element("p", "address");
+  const left = element("span");
 
   let listed: Sources = { folders: [], sources: [], shorts: false, fetched_at: null, backup_at: null };
   // The source that shows its title as a field, with its folder and the button that removes it.
@@ -102,7 +109,7 @@ export function showSources(frame: Frame): () => Promise<void> {
     [...new Set(listed.sources.flatMap((s) => s.tags))].sort((one, other) => one.localeCompare(other));
 
   function addForm(): HTMLFormElement {
-    const form = element("form", "add");
+    const form = element("form", "fields");
     // A site is named without "https://" as well.
     address.inputMode = "url";
     address.required = true;
@@ -131,7 +138,7 @@ export function showSources(frame: Frame): () => Promise<void> {
   }
 
   function siftForm(): HTMLFormElement {
-    const form = element("form", "add");
+    const form = element("form", "fields");
     form.role = "search";
     words.enterKeyHint = "search";
     words.setAttribute("aria-label", "Words of a source");
@@ -406,7 +413,7 @@ export function showSources(frame: Frame): () => Promise<void> {
   function drawList(): void {
     const all = listed.sources.length;
     const shown = listed.sources.filter(sifted);
-    left.textContent = shown.length < all ? `${shown.length} of ${sources(all)}` : sources(all);
+    left.textContent = shown.length < all ? `${shown.length} of ${all}` : String(all);
     // A folder without sources is told as long as nothing narrows the list.
     const folders = listed.folders.filter((f) => shown.length === all || shown.some((s) => s.folder_id === f.id));
     const sections = () =>
@@ -414,7 +421,7 @@ export function showSources(frame: Frame): () => Promise<void> {
         const section = element("section");
         const items = element("ul");
         items.append(...shown.filter((s) => s.folder_id === f.id).map(item));
-        section.append(element("h2", "heading", f.name), items);
+        section.append(headed(f.name, element("span", "", String(items.children.length))), items);
         return section;
       });
     redraw(list, () => list.replaceChildren(...sections()));
@@ -440,7 +447,7 @@ export function showSources(frame: Frame): () => Promise<void> {
 
   const page = element("div", "sources");
   page.append(element("h2", "heading", "Add a source"), addForm(), note, found);
-  page.append(element("h2", "heading", "Your sources"), siftForm(), left, list, shorts, exchange(), told, health);
+  page.append(headed("Your sources", left), siftForm(), list, shorts, exchange(), told, health);
   main.replaceChildren(page);
   void load();
   return load;

@@ -13,7 +13,7 @@ It is not a public service: nobody signs up, and every choice here serves the on
 - The page is laid out for a Mac, an iPad and an iPhone, the last two both upright and on their side.
 - The folders stand in a column in a side panel, and the tags under them. On a narrow screen a button opens the panel over the page. On a wide screen one button hides the panel and brings it back. The button, the name and the title of the view stay in their places, and the choice is kept.
 - The side panel ends with a small line: the version and the commit that the server is built from, linked to that commit on GitHub.
-- A field is a line to write on, and a button is its word, without boxes. The button that finishes a step is filled, and the one that removes is red.
+- Each kind of thing has a form of its own. A field is a plain filled place, a line parts the rows of a list, and the name of a folder over its sources is large. A button is its word. The button that finishes a step is filled, and the one that removes is red.
 - The look is of one family with Haus of Chords, the chord reference of the same author: its typeface, its colours and its strict grid.
 
 ## Reading
@@ -57,7 +57,7 @@ It is not a public service: nobody signs up, and every choice here serves the on
 - A new source brings into the timeline, as unseen, its entries published in the 24 hours before it was added. Its older entries are kept for the search only.
 - The title of a source comes from its feed, and the reader can change it.
 - The sources leave with their folders and tags as an OPML file, the format in which feed readers pass on their sources, and the sources of such a file come in. Each goes into the folder of its name, which is made when the reader has none, and one outside folders goes into the default folder. A new source keeps the title and the tags that the file gives it, and its entries come with the next round of fetching. A source that the reader has already stays as it is.
-- A field over the list of sources narrows it to those with the typed words in the title, the address or the tags. Beside it a folder can be chosen, and a tag, or the sources without one. The name of a folder stays in sight while the reader goes through its sources.
+- A field over the list of sources narrows it to those with the typed words in the title, the address or the tags. Beside it a folder can be chosen, and a tag, or the sources without one. Each folder there has its name and the number of its sources over it, and they stay in sight while the reader goes through them.
 - In the list of sources the reader picks a source to change its title, its folder or its tags, or to remove it. A source is removed only after the reader has confirmed it.
 - Every source is in exactly one folder. A source added without a folder goes into the default folder, which always exists. When a folder is removed, its sources move to the default folder.
 - The reader creates, renames and removes folders in the side panel and puts them in an order of the reader's own. A new folder comes last. A folder is removed only after the reader has confirmed it. The changing ends with "Done", or when the reader goes to another view.

@@ -45,12 +45,15 @@ test("words, a folder and a tag narrow the list of sources", async ({ page, read
   const [words, folder, tag] = ["Words of a source", "Sources of the folder", "Sources with the tag"].map((label) =>
     page.getByLabel(label),
   );
-  const count = page.locator(".sources").getByText(/^\d+( of \d+)? sources?$/);
-  await expect(count).toHaveText("4 sources");
+  const count = page
+    .locator(".sources")
+    .getByRole("status")
+    .filter({ hasText: /^\d+( of \d+)?$/ });
+  await expect(count).toHaveText("4");
 
   await tag.selectOption("YouTube");
   await expect(names).toHaveText(["Lecture", "Camera channel"]);
-  await expect(count).toHaveText("2 of 4 sources");
+  await expect(count).toHaveText("2 of 4");
   await folder.selectOption("Photo");
   await expect(names).toHaveText(["Camera channel"]);
   await expect(page.getByRole("heading", { name: "Default" })).toHaveCount(0);
@@ -65,9 +68,9 @@ test("words, a folder and a tag narrow the list of sources", async ({ page, read
   await words.fill("example.org/photo");
   await expect(names).toHaveText(["Photo story"]);
   await words.fill("nothing");
-  await expect(count).toHaveText("0 of 4 sources");
+  await expect(count).toHaveText("0 of 4");
   await words.press("Escape");
-  await expect(count).toHaveText("4 sources");
+  await expect(count).toHaveText("4");
 
   // The list stays narrowed while a source in it changes, and the row stays until the reader is done with it.
   await tag.selectOption("Daily");
@@ -76,7 +79,7 @@ test("words, a folder and a tag narrow the list of sources", async ({ page, read
   await expect(button(page, "Daily")).toHaveCount(0);
   await button(page, "Done").click();
   await expect(tag).toHaveValue("");
-  await expect(count).toHaveText("4 sources");
+  await expect(count).toHaveText("4");
 });
 
 test("the name of a folder stays in sight over its sources", async ({ reader }) => {
@@ -91,8 +94,9 @@ test("the name of a folder stays in sight over its sources", async ({ reader }) 
     await screen.goto(`${reader.url}/sources`);
     await button(screen, "Source 30").scrollIntoViewIfNeeded();
     await screen.evaluate(() => document.querySelector(".item:last-child")!.scrollIntoView({ block: "end" }));
-    const name = screen.getByRole("heading", { name: "Default" });
+    const name = screen.locator(".headed", { has: screen.getByRole("heading", { name: "Default" }) });
     // It stands right under the head of the page, with no source between them.
+    await expect(name).toHaveText("Default30");
     const gap = () =>
       name.evaluate((el) => {
         const head = [...document.querySelectorAll(".top, #bar")].map((part) => part.getBoundingClientRect().bottom);

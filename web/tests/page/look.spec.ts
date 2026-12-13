@@ -55,8 +55,12 @@ test("the reader hides the side panel and brings it back, and the row above stay
       return [bar.right === document.documentElement.clientWidth, top.bottom === bar.bottom];
     });
 
-  for (const width of [1280, 820]) {
-    await page.setViewportSize({ width, height: 800 });
+  // The low window has no room for the whole side panel.
+  for (const [width, height] of [
+    [1280, 800],
+    [820, 300],
+  ]) {
+    await page.setViewportSize({ width, height });
     await page.goto(reader.url);
     await expect(panel).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator(".card")).toHaveCount(3);
