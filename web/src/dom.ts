@@ -34,6 +34,13 @@ export function outcome(kind: "note" | "told"): HTMLParagraphElement {
   return line;
 }
 
+/** The name of a group of links in the side panel, with the button that changes the group. */
+export function groupName(name: string, ...change: HTMLButtonElement[]): HTMLElement {
+  const row = element("div", "group");
+  row.append(element("h2", "", name), ...change);
+  return row;
+}
+
 /** A view that has waited this long says so, in ms. */
 const WAITING_AFTER = 1000;
 

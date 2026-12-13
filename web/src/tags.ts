@@ -1,4 +1,4 @@
-import { element } from "./dom.js";
+import { element, groupName } from "./dom.js";
 import { Route, timelineAt } from "./router.js";
 import { timelineLink } from "./unseen.js";
 
@@ -22,6 +22,6 @@ export function showTags(panel: HTMLElement, tags: string[], route: Route | null
     if (tag === current) a.setAttribute("aria-current", "true");
     nav.append(a);
   }
-  panel.replaceChildren(...(tags.length > 0 ? [element("h2", "", "Tags"), nav] : []));
+  panel.replaceChildren(...(tags.length > 0 ? [groupName("Tags"), nav] : []));
   for (const a of nav.querySelectorAll("a")) if (a.dataset.tag === kept) a.focus();
 }

@@ -3,7 +3,7 @@ import { expect, test } from "./reader.js";
 
 /** The links of the side panel to the timelines, each with the number of its unseen entries. */
 const counted = (page: Page) =>
-  page.locator("#menu nav a").evaluateAll((links) =>
+  page.locator("#menu a:has(.count)").evaluateAll((links) =>
     links.map((a) =>
       [...a.children]
         .map((part) => part.textContent)

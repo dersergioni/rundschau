@@ -36,6 +36,25 @@ test("a wide screen has the folders at the side, a narrow one behind the menu", 
   await expect(page.locator(".card")).toHaveCount(3);
 });
 
+test("on a phone the panel has the folders side by side and holds everything without scrolling", async ({ reader }) => {
+  for (const name of ["Dev", "Life", "Music", "Music making", "Photo", "Science", "Tech", "Work", "World"]) {
+    reader.tag(reader.source(`${name} news`, reader.folder(name)), "Daily");
+  }
+  const phone = await reader.device({ viewport: { width: 393, height: 690 }, hasTouch: true });
+  await phone.goto(reader.url);
+  await phone.getByRole("button", { name: "menu" }).tap();
+  const box = async (name: string) => (await phone.getByRole("link", { name, exact: true }).boundingBox())!;
+  const [first, second, third] = [await box("Default"), await box("Dev"), await box("Life")];
+  expect(second.y).toBe(first.y);
+  expect(second.x).toBeGreaterThan(first.x + first.width - 1);
+  expect(third.x).toBe(first.x);
+  expect(third.y).toBeGreaterThan(first.y);
+  // The common timeline takes a line of its own.
+  expect((await box("All")).width).toBeGreaterThan(2 * first.width);
+  expect(await phone.locator("#menu").evaluate((menu) => menu.scrollHeight - menu.clientHeight)).toBe(0);
+  await expect(phone.getByText(/^Version/)).toBeInViewport({ ratio: 1 });
+});
+
 test("the reader hides the side panel and brings it back, and the row above stays as it is", async ({
   page,
   reader,

@@ -1,12 +1,12 @@
 import { Folder, patch, post, put, remove } from "./api.js";
-import { button as plainButton, element, outcome } from "./dom.js";
+import { button as plainButton, element, groupName, outcome } from "./dom.js";
 import { timelineAt } from "./router.js";
 import { timelineLink } from "./unseen.js";
 
 /** Where the focus goes when the button that was pressed is gone or can do no more. */
 const NEXT: Record<string, string> = {
-  "Edit folders": "Done",
-  Done: "Edit folders",
+  Edit: "Done",
+  Done: "Edit",
   Keep: "Remove",
   Remove: "Done",
   Up: "Down",
@@ -65,20 +65,24 @@ export function startFolders(panel: HTMLElement, changed: () => Promise<void>): 
     return plainButton(text, remembered, kind);
   }
 
+  /** A link to the timeline of a folder, or to the common one. */
+  function link(folder: number | null, name: string): HTMLAnchorElement {
+    const a = timelineLink(name, { folder: String(folder ?? "") });
+    a.href = timelineAt(folder, tag);
+    if (a.pathname === location.pathname) a.setAttribute("aria-current", "page");
+    return a;
+  }
+
   function links(): HTMLElement[] {
-    const nav = element("nav");
-    nav.setAttribute("aria-label", "Folders");
-    for (const [folder, name] of [[null, "All"] as const, ...folders.map((f) => [f.id, f.name] as const)]) {
-      const a = timelineLink(name, { folder: String(folder ?? "") });
-      a.href = timelineAt(folder, tag);
-      if (a.pathname === location.pathname) a.setAttribute("aria-current", "page");
-      nav.append(a);
-    }
-    const edit = button("Edit folders", () => {
+    const edit = button("Edit", () => {
       editing = true;
       draw();
     });
-    return [nav, edit];
+    edit.setAttribute("aria-label", "Edit folders");
+    const nav = element("nav");
+    nav.setAttribute("aria-label", "Folders");
+    nav.append(...folders.map((f) => link(f.id, f.name)));
+    return [groupName("Folders", edit), nav];
   }
 
   /** The row of the picked folder: its name to change, and the ways to move and remove it. */
@@ -186,20 +190,23 @@ export function startFolders(panel: HTMLElement, changed: () => Promise<void>): 
       },
       "main",
     );
-    return [rows, form, note, done];
+    return [groupName("Folders", done), rows, form, note];
   }
 
   function draw(): void {
     const focused = document.activeElement;
-    const link = focused instanceof HTMLAnchorElement && panel.contains(focused) ? focused.pathname : null;
+    const kept = focused instanceof HTMLAnchorElement && panel.contains(focused) ? focused.pathname : null;
     const word =
       pressed || (focused instanceof HTMLButtonElement && panel.contains(focused) ? focused.textContent : "");
-    panel.replaceChildren(...(editing ? editor() : links()));
+    const common = element("nav");
+    common.setAttribute("aria-label", "All folders");
+    common.append(link(null, "All"));
+    panel.replaceChildren(common, ...(editing ? editor() : links()));
     const buttons = [...panel.querySelectorAll("button")].filter((b) => !b.disabled);
     const named = (text: string) => buttons.find((b) => b.textContent === text);
     (named(word) ?? named(NEXT[word]))?.focus();
     for (const a of panel.querySelectorAll("a")) {
-      if (a.pathname === link) a.focus();
+      if (a.pathname === kept) a.focus();
     }
     pressed = "";
   }
