@@ -2,7 +2,7 @@
 
 mod readers;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::mpsc;
 use std::{fmt, thread};
 
@@ -198,6 +198,16 @@ pub struct Folder {
     pub is_default: bool,
 }
 
+/// How many unseen entries wait behind the links of the side panel. A folder
+/// or a tag that has none is left out.
+#[derive(Debug, Default, PartialEq, Serialize)]
+pub struct Unseen {
+    /// Those of the common timeline.
+    pub all: i64,
+    pub folders: BTreeMap<i64, i64>,
+    pub tags: BTreeMap<String, i64>,
+}
+
 #[derive(Serialize)]
 pub struct Source {
     pub id: i64,
@@ -314,6 +324,33 @@ impl Store {
         let more = cards.len() as i64 > UNSEEN_PAGE;
         cards.truncate(UNSEEN_PAGE as usize);
         Ok((cards, more))
+    }
+
+    /// Counts the unseen entries for the page that shows `view`. A link to a
+    /// folder keeps the tag of the view, and a link to a tag its folder, so
+    /// each is counted as the view that it opens.
+    pub fn count_unseen(&self, reader: i64, view: View<'_>) -> Result<Unseen> {
+        let sql = format!(
+            "SELECT s.id, s.folder_id, COUNT(*) {VIEW}
+             WHERE t.reader_id = ?1 AND t.hidden = 0 AND t.seen IS NULL GROUP BY s.id"
+        );
+        let tags = tags_by_source(&self.conn, reader)?;
+        let mut unseen = Unseen::default();
+        let mut sources = self.conn.prepare_cached(&sql)?;
+        for source in sources.query_map([reader], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))? {
+            let (id, folder, count): (i64, i64, i64) = source?;
+            let carried = tags.get(&id).map_or(&[][..], Vec::as_slice);
+            if view.tag.is_none_or(|tag| carried.iter().any(|t| t == tag)) {
+                unseen.all += count;
+                *unseen.folders.entry(folder).or_default() += count;
+            }
+            if view.folder.is_none_or(|shown| shown == folder) {
+                for tag in carried {
+                    *unseen.tags.entry(tag.clone()).or_default() += count;
+                }
+            }
+        }
+        Ok(unseen)
     }
 
     /// The unseen entries that arrived after `head` with a time not later than
@@ -1784,6 +1821,41 @@ mod tests {
     /// Tag names as the API passes them on.
     fn tags(names: &[&str]) -> Vec<String> {
         names.iter().map(|n| n.to_string()).collect()
+    }
+
+    #[test]
+    fn unseen_entries_are_counted_as_the_views_behind_the_links_hold_them() {
+        let mut s = store();
+        s.add_folder(ME, "Photo").unwrap();
+        let mut f = feed(vec![entry("b1", Some(NOW)), entry("b2", Some(NOW))]);
+        f.entries[1].link = Some("https://www.youtube.com/shorts/b2".into());
+        add(&mut s, "https://example.org/b", Some(2), &f, NOW).unwrap();
+        s.tag_source(ME, 1, "News", true).unwrap();
+        for source in [1, 2] {
+            s.tag_source(ME, source, "Video", true).unwrap();
+        }
+
+        let counted = |s: &Store, folder, tag| {
+            let unseen = s.count_unseen(ME, View { folder, tag }).unwrap();
+            let tags: Vec<_> = unseen.tags.into_iter().collect();
+            (unseen.all, Vec::from_iter(unseen.folders), tags)
+        };
+        let named = |names: &[(&str, i64)]| -> Vec<(String, i64)> {
+            names.iter().map(|(n, c)| (n.to_string(), *c)).collect()
+        };
+        // The Short is hidden, and the views leave it out.
+        let both = named(&[("News", 3), ("Video", 4)]);
+        assert_eq!(counted(&s, None, None), (4, vec![(1, 3), (2, 1)], both));
+        // A folder keeps the tag of the view, and a tag its folder.
+        let (all, folders, _) = counted(&s, None, Some("News"));
+        assert_eq!((all, folders), (3, vec![(1, 3)]));
+        let (all, _, tags) = counted(&s, Some(2), None);
+        assert_eq!((all, tags), (4, named(&[("Video", 1)])));
+
+        s.mark_seen(ME, &[id(&s, "a1")]).unwrap();
+        s.show_shorts(ME, true).unwrap();
+        let both = named(&[("News", 2), ("Video", 4)]);
+        assert_eq!(counted(&s, None, None), (4, vec![(1, 2), (2, 2)], both));
     }
 
     #[test]

@@ -55,6 +55,11 @@ export class Timeline {
     return !this.moreLeft && this.report(this.cards.length);
   }
 
+  /** How many entries of the page the server does not know as seen yet. */
+  get unreported(): number {
+    return this.cards.length - this.reported + this.unsent.length;
+  }
+
   private report(to: number): boolean {
     if (to <= this.reported) return false;
     for (const card of this.cards.slice(this.reported, to)) this.unsent.push(card.id);

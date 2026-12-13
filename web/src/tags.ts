@@ -1,5 +1,6 @@
 import { element } from "./dom.js";
 import { Route, timelineAt } from "./router.js";
+import { timelineLink } from "./unseen.js";
 
 /**
  * Draws the tags under the folders. A tag narrows the timeline on the
@@ -16,8 +17,7 @@ export function showTags(panel: HTMLElement, tags: string[], route: Route | null
   const nav = element("nav");
   nav.setAttribute("aria-label", "Tags");
   for (const tag of tags) {
-    const a = element("a", "", tag);
-    a.dataset.tag = tag;
+    const a = timelineLink(tag, { tag });
     a.href = timelineAt(folder, tag === current ? null : tag);
     if (tag === current) a.setAttribute("aria-current", "true");
     nav.append(a);

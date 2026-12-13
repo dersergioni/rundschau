@@ -161,12 +161,12 @@ test("a folder opens without loading the page again, and Back returns", async ({
   await page.goto(reader.url);
   await page.evaluate(() => ((window as { kept?: boolean }).kept = true));
 
-  await page.getByRole("link", { name: "Photo", exact: true }).click();
+  await page.getByRole("link", { name: /^Photo(,|$)/ }).click();
   await expect(page).toHaveURL(`${reader.url}/folder/2`);
   await expect(page).toHaveTitle("Photo");
   await expect(page.locator(".card")).toHaveCount(40);
   await expect(page.locator(".card .source").first()).toHaveText("Photo story");
-  await expect(page.getByRole("link", { name: "Photo", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("link", { name: /^Photo(,|$)/ })).toHaveAttribute("aria-current", "page");
 
   await page.goBack();
   await expect(page).toHaveURL(`${reader.url}/`);
@@ -183,9 +183,9 @@ test("a view whose answer does not come holds up no view after it", async ({ pag
 
   // The folder is asked for, and its answer is held back.
   const asked = new Promise<void>((held) => void page.route("**/api/timeline?folder=*", () => held()));
-  await page.getByRole("link", { name: "Photo", exact: true }).click();
+  await page.getByRole("link", { name: /^Photo(,|$)/ }).click();
   await asked;
-  await page.getByRole("link", { name: "All", exact: true }).click();
+  await page.getByRole("link", { name: /^All(,|$)/ }).click();
   await expect(card(page, "News 31")).toBeInViewport({ timeout: 5000 });
 });
 
@@ -247,7 +247,7 @@ test("the page says that the server does not answer, and goes on when it answers
   await scrollTo(page, "News 41");
   await expect(status).toHaveText("The server does not answer");
   await expect(status).toBeInViewport();
-  await page.getByRole("link", { name: "Photo", exact: true }).click();
+  await page.getByRole("link", { name: /^Photo(,|$)/ }).click();
   await expect(page.locator(".end")).toHaveText("Waiting for the server");
 
   // The report goes first, and the view that waited behind it opens.

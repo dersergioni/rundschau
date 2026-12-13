@@ -4,6 +4,7 @@ import { expect, test } from "./reader.js";
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const headlines = (page: Page) => page.locator(".card .headline");
 const tags = (page: Page) => page.locator("#tags nav a");
+const tagNames = (page: Page) => page.locator("#tags nav .view");
 const folder = (page: Page, name: string) => page.locator("#folders nav a").filter({ hasText: name });
 
 test("a tag narrows the timeline on the screen until a second press takes it away", async ({ page, reader }) => {
@@ -19,7 +20,7 @@ test("a tag narrows the timeline on the screen until a second press takes it awa
   reader.tag(lecture, "Talks");
 
   await page.goto(reader.url);
-  await expect(tags(page)).toHaveText(["Talks", "YouTube"]);
+  await expect(tagNames(page)).toHaveText(["Talks", "YouTube"]);
   await tags(page).filter({ hasText: "YouTube" }).click();
   await expect(page).toHaveURL(`${reader.url}/?tag=YouTube`);
   await expect(page.locator("#title")).toHaveText("All · YouTube");
@@ -69,7 +70,7 @@ test("a source gets its tags and loses them in the list of sources", async ({ pa
   await expect(field).toHaveValue("");
   await expect(field).toBeFocused();
   await expect(page.locator(".tags [aria-pressed=true]")).toHaveText(["Live", "YouTube"]);
-  await expect(tags(page)).toHaveText(["Live", "YouTube"]);
+  await expect(tagNames(page)).toHaveText(["Live", "YouTube"]);
 
   await youtube.click();
   await expect(youtube).toHaveAttribute("aria-pressed", "false");

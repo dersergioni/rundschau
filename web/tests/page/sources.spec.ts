@@ -46,7 +46,7 @@ test("the Shorts of YouTube come into the timeline when the reader shows them", 
   await expect(page.locator(".sources")).toContainText("YouTube Shorts are hidden");
   await button(page, "Show").click();
   await expect(page.locator(".sources")).toContainText("YouTube Shorts are shown");
-  await page.getByRole("link", { name: "All" }).click();
+  await page.getByRole("link", { name: /^All(,|$)/ }).click();
   await expect(page.locator(".card .headline")).toHaveText(["News 1", "Channel 1", "Channel 2"]);
 });
 

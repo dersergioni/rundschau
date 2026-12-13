@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::find::{self, Found};
 use crate::picture::Missing;
-use crate::store::{self, Added, Card, Folder, Picture, Session, Source, Validators, View};
+use crate::store::{self, Added, Card, Folder, Picture, Session, Source, Unseen, Validators, View};
 use crate::text::NAME_CHARS;
 use crate::{App, feed, fetch, now, opml, words};
 
@@ -34,6 +34,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/timeline", get(timeline))
         .route("/api/timeline/older", get(older))
         .route("/api/timeline/more", get(more))
+        .route("/api/unseen", get(unseen))
         .route("/api/seen", post(seen))
         .route("/api/to-newest", post(to_newest))
         .route("/api/undo", post(undo))
@@ -360,6 +361,19 @@ async fn more(State(app): Shared, me: Session, Query(q): Query<After>) -> Reply<
         })
     });
     Ok(Json(more.await?))
+}
+
+/// How many unseen entries wait behind the links of the side panel of a page
+/// that shows this view.
+async fn unseen(State(app): Shared, me: Session, Query(q): Query<InView>) -> Reply<Unseen> {
+    let counted = app.store.run(move |store| {
+        let view = View {
+            folder: q.folder,
+            tag: q.tag.as_deref(),
+        };
+        store.count_unseen(me.reader, view)
+    });
+    Ok(Json(counted.await?))
 }
 
 #[derive(Deserialize)]

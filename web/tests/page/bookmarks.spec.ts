@@ -29,7 +29,7 @@ test("a bookmarked entry stands in the list of bookmarks until its bookmark goes
   await page.reload();
   await expect(page.locator(".card .headline")).toHaveText(["News 2"]);
 
-  await page.getByRole("link", { name: "All", exact: true }).click();
+  await page.getByRole("link", { name: /^All(,|$)/ }).click();
   await expect(bookmark(page, "News 2")).toHaveAttribute("aria-pressed", "true");
   await expect(bookmark(page, "News 4")).toHaveAttribute("aria-pressed", "false");
 });

@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./reader.js";
 
 /** The names of the folders in the side panel, in their order. */
-const column = (page: Page) => page.locator("#folders nav a");
+const column = (page: Page) => page.locator("#folders nav .view");
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
 test("what another device does to the folders reaches the side panel", async ({ page, reader }) => {
@@ -149,7 +149,7 @@ test("the list of sources follows a change of the folders", async ({ page, reade
 test("a folder link that is followed from the keyboard keeps the focus", async ({ page, reader }) => {
   reader.folder("Tech");
   await page.goto(reader.url);
-  const tech = page.getByRole("link", { name: "Tech", exact: true });
+  const tech = page.getByRole("link", { name: /^Tech(,|$)/ });
   await tech.focus();
   await page.keyboard.press("Enter");
   await expect(tech).toHaveAttribute("aria-current", "page");
@@ -159,7 +159,7 @@ test("a folder link that is followed from the keyboard keeps the focus", async (
   await page.setViewportSize({ width: 390, height: 844 });
   const menu = page.getByRole("button", { name: "menu" });
   await menu.click();
-  const all = page.getByRole("link", { name: "All", exact: true });
+  const all = page.getByRole("link", { name: /^All(,|$)/ });
   await all.focus();
   await page.keyboard.press("Enter");
   await expect(menu).toHaveAttribute("aria-expanded", "false");

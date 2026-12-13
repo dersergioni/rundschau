@@ -29,6 +29,14 @@ export function timelineAt(folder: number | null, tag: string | null): string {
   return tag === null ? path : `${path}?tag=${encodeURIComponent(tag)}`;
 }
 
+/** The query by which a call to the server names a timeline. */
+export function queryOf(folder: number | null, tag: string | null): string {
+  const query = new URLSearchParams();
+  if (folder !== null) query.set("folder", String(folder));
+  if (tag !== null) query.set("tag", tag);
+  return query.toString();
+}
+
 /** The address of a search for the words. */
 export function searchAt(sought: string): string {
   return sought ? `/search?q=${encodeURIComponent(sought)}` : "/search";

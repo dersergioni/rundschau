@@ -10,7 +10,8 @@ import { showSearch } from "./search.js";
 import { showSources } from "./sources.js";
 import { showTags } from "./tags.js";
 import { startTheme } from "./theme.js";
-import { showTimeline } from "./timeline/view.js";
+import { TimelineView, showTimeline } from "./timeline/view.js";
+import { startUnseen } from "./unseen.js";
 
 /** What the shell gives a view to live in. */
 export type Frame = {
@@ -23,6 +24,8 @@ export type Frame = {
   edge(): number;
   /** Loads the folders and the tags again after the view has changed them, and lets the view take the folders in. */
   reloadFolders(): Promise<void>;
+  /** Counts the unseen entries anew after the view has marked some or given some back. */
+  recount(): void;
 };
 
 const part = (id: string) => document.getElementById(id)!;
@@ -39,9 +42,10 @@ export function startShell(): void {
   let asking = new AbortController();
   let route: Route | null = null;
   let view = new AbortController();
-  // What the view does when the folders have changed, and when the menu no longer lies over it.
+  // What the view does when the folders have changed.
   let foldersChanged: () => Promise<void> | void = () => {};
-  let uncovered = () => {};
+  // The timeline on the screen.
+  let timeline: TimelineView | null = null;
 
   const isOpen = () => side.classList.contains("open");
 
@@ -58,7 +62,7 @@ export function startShell(): void {
     menuButton.setAttribute("aria-expanded", String(menuIsOpen));
     part("view").inert = menuIsOpen;
     if (back) menuButton.focus();
-    if (closes) uncovered();
+    if (closes) timeline?.uncovered();
   }
   menuButton.onclick = () => open(!isOpen());
   document.addEventListener("keydown", (e) => {
@@ -75,6 +79,11 @@ export function startShell(): void {
     await foldersChanged();
   }
 
+  const recount = startUnseen(
+    side,
+    () => (route?.view === "timeline" ? route : { folder: null, tag: null }),
+    (left) => timeline?.counted(left),
+  );
   const folderColumn = startFolders(part("folders"), reloadFolders);
 
   function draw(): void {
@@ -101,6 +110,7 @@ export function startShell(): void {
   }
 
   async function loadFolders(): Promise<void> {
+    recount();
     asking.abort();
     asking = new AbortController();
     try {
@@ -129,7 +139,7 @@ export function startShell(): void {
     view = new AbortController();
     route = to;
     foldersChanged = () => {};
-    uncovered = () => {};
+    timeline = null;
     if (byReader) open(false);
     main.replaceChildren();
     tools.replaceChildren();
@@ -137,13 +147,13 @@ export function startShell(): void {
     draw();
 
     const edge = () => bar.getBoundingClientRect().bottom;
-    const frame: Frame = { main, tools, signal: view.signal, edge, reloadFolders };
+    const frame: Frame = { main, tools, signal: view.signal, edge, reloadFolders, recount };
     if (to === null) main.append(element("p", "end", "No such page"));
     else if (to.view === "sources") foldersChanged = showSources(frame);
     else if (to.view === "search") showSearch(to.sought, frame);
     else if (to.view === "bookmarks") showBookmarks(frame);
     else if (to.view === "account") showAccount(frame);
-    else uncovered = showTimeline(to.folder, to.tag, frame);
+    else timeline = showTimeline(to.folder, to.tag, frame);
   }
 
   // A page that the server has replaced is loaded again when the reader

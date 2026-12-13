@@ -62,6 +62,8 @@ export type Older = { cards: Card[]; older: boolean };
 export type FoundCards = { cards: Card[]; more: boolean };
 export type More = { rev: number; head: number; cards: Card[]; more: boolean };
 export type Marked = { rev: number; head: number; stale: boolean };
+/** How many unseen entries wait in the common timeline, in each folder by its id and in each tag by its name. One that has none is left out. */
+export type Unseen = { all: number; folders: Record<string, number>; tags: Record<string, number> };
 export type Sources = {
   folders: Folder[];
   sources: Source[];

@@ -1,6 +1,7 @@
 import { Folder, patch, post, put, remove } from "./api.js";
 import { button as plainButton, element, outcome } from "./dom.js";
 import { timelineAt } from "./router.js";
+import { timelineLink } from "./unseen.js";
 
 /** Where the focus goes when the button that was pressed is gone or can do no more. */
 const NEXT: Record<string, string> = {
@@ -68,7 +69,7 @@ export function startFolders(panel: HTMLElement, changed: () => Promise<void>): 
     const nav = element("nav");
     nav.setAttribute("aria-label", "Folders");
     for (const [folder, name] of [[null, "All"] as const, ...folders.map((f) => [f.id, f.name] as const)]) {
-      const a = element("a", "", name);
+      const a = timelineLink(name, { folder: String(folder ?? "") });
       a.href = timelineAt(folder, tag);
       if (a.pathname === location.pathname) a.setAttribute("aria-current", "page");
       nav.append(a);

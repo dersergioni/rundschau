@@ -397,6 +397,19 @@ select {
   overflow-wrap: anywhere;
 }
 
+/* A link to a timeline has the number of its unseen entries at the edge of the panel. */
+#menu nav a {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.count {
+  flex: none;
+  font-size: 13px;
+  line-height: 24px;
+}
+
 #menu a[aria-current] {
   font-weight: 700;
   color: var(--bg);

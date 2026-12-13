@@ -20,7 +20,7 @@ test("a wide screen has the folders at the side, a narrow one behind the menu", 
   reader.entries(reader.source("Photo story", photo), 3);
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.goto(reader.url);
-  const folder = page.getByRole("link", { name: "Photo", exact: true });
+  const folder = page.getByRole("link", { name: /^Photo(,|$)/ });
   const menu = page.getByRole("button", { name: "menu" });
   await expect(folder).toBeVisible();
   await expect(menu).toBeHidden();
@@ -42,7 +42,7 @@ test("the reader hides the side panel and brings it back, and the row above stay
 }) => {
   const photo = reader.folder("Photo");
   reader.entries(reader.source("Photo story", photo), 3);
-  const folder = page.getByRole("link", { name: "Photo", exact: true });
+  const folder = page.getByRole("link", { name: /^Photo(,|$)/ });
   const menu = page.getByRole("button", { name: "menu" });
   const panel = page.getByRole("button", { name: "Side panel" });
   const left = async () => (await page.locator(".card").first().boundingBox())!.x;
@@ -260,7 +260,7 @@ test("a timeline shows tiles with pictures when the reader chooses so", async ({
   // The look belongs to the folder, and it is kept.
   await page.reload();
   await expect(page.locator(".picture")).toHaveCount(3);
-  await page.getByRole("link", { name: "All", exact: true }).click();
+  await page.getByRole("link", { name: /^All(,|$)/ }).click();
   await expect(page.locator(".card")).toHaveCount(5);
   await expect(page.locator(".picture")).toHaveCount(0);
   await expect(pictures).toHaveAttribute("aria-pressed", "false");
@@ -271,9 +271,9 @@ test("a timeline shows tiles with pictures when the reader chooses so", async ({
   await expect(page.locator(".card.pictures")).toHaveCount(5);
   await forAll.click();
   await expect(forAll).toBeHidden();
-  await page.getByRole("link", { name: "Photo", exact: true }).click();
+  await page.getByRole("link", { name: /^Photo(,|$)/ }).click();
   await expect(page.locator(".picture")).toHaveCount(3);
-  await page.getByRole("link", { name: "All", exact: true }).click();
+  await page.getByRole("link", { name: /^All(,|$)/ }).click();
   await expect(page.locator(".card.pictures")).toHaveCount(5);
   await expect(page.locator(".picture")).toHaveCount(3);
   await expect(forAll).toBeHidden();

@@ -22,7 +22,8 @@ It is not a public service: nobody signs up, and every choice here serves the on
 - A tag in the side panel narrows the timeline on the screen to the sources that carry it, and the title names both, as "Music · YouTube". From another view it narrows the common timeline. The tag stays while the reader goes from folder to folder, until a second press on it takes it away.
 - The Shorts of YouTube stay out of the timelines until the reader shows them on the page of the sources. The search finds them either way.
 - A timeline shows each entry as a card.
-- A timeline is chronological, with no ranking and no unread counters.
+- A timeline is chronological, with no ranking.
+- Each folder and each tag in the side panel has the number of its unseen entries, and so has the common timeline. The numbers follow the scrolling at once, and within a quarter of a minute what the feeds bring and what another device does. A folder is counted under the tag that narrows the timeline on the screen, and a tag in the folder on the screen, so each number tells what a press on the name opens.
 - It opens at the reading position, the border between the seen and the unseen entries, and reads forward in time.
 - An entry becomes seen when its card scrolls past the top edge of the screen. When the end of the timeline is on the screen, every entry on the screen is seen. Opening the article does not mark it.
 - Seen marks are shared by all devices and all views: an entry seen in the timeline of a folder is seen in the common timeline too.

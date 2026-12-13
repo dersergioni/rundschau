@@ -1,7 +1,8 @@
 import { Card, Marked, More, Older, Opened, Refused, ask, post, renewPage, untilAnswered } from "../api.js";
 import { cardFocus, cardRow } from "../card.js";
-import { element } from "../dom.js";
+import { button, element } from "../dom.js";
 import { lookOf, oneLook, setLook, setLookOfAll } from "../looks.js";
+import { queryOf } from "../router.js";
 import type { Frame } from "../shell.js";
 import { when } from "../time.js";
 import { inTurn } from "../turn.js";
@@ -20,18 +21,20 @@ const WAITING_AFTER = 1000;
 
 const PICTURES = `<svg viewBox="0 0 18 18" aria-hidden="true"><path class="frame" d="M2.75 2.75h5v5h-5zM10.25 2.75h5v5h-5zM2.75 10.25h5v5h-5zM10.25 10.25h5v5h-5z" /></svg>`;
 
-/**
- * Shows the common timeline or the timeline of one folder, each narrowed by
- * a tag when one is given. Gives what there is to do when the menu that
- * lay over the timeline has closed.
- */
-export function showTimeline(folder: number | null, tag: string | null, frame: Frame): () => void {
+/** What the shell tells a timeline on the screen. */
+export type TimelineView = {
+  /** The menu that lay over it has closed. */
+  uncovered(): void;
+  /** The server counts so many unseen entries in it. */
+  counted(left: number): void;
+};
+
+/** Shows the common timeline or the timeline of one folder, each narrowed by a tag when one is given. */
+export function showTimeline(folder: number | null, tag: string | null, frame: Frame): TimelineView {
   const { main, tools, signal } = frame;
-  const query = new URLSearchParams();
-  if (folder !== null) query.set("folder", String(folder));
-  if (tag !== null) query.set("tag", tag);
+  const query = queryOf(folder, tag);
   // What each address of the view begins its query with.
-  const view = query.toString() ? `${query}&` : "";
+  const view = query ? `${query}&` : "";
   const timeline = new Timeline();
 
   const list = element("ol", "cards");
@@ -74,6 +77,10 @@ export function showTimeline(folder: number | null, tag: string | null, frame: F
 
   // The rows of the cards of the timeline, in their order.
   let rows: HTMLElement[] = [];
+  // Whether the view has been loaded.
+  let loaded = false;
+  // Whether the end of the timeline offers what has come since.
+  let offered = false;
   let loadingOlder = false;
   let loadingMore = false;
   let asked = 0;
@@ -105,6 +112,7 @@ export function showTimeline(folder: number | null, tag: string | null, frame: F
 
   /** What stands under the last row. A timeline without entries sends the reader to the sources. */
   function tellEnd(): void {
+    offered = false;
     if (rows.length > 0) {
       // Until the rest of the unseen entries is loaded, nothing stands there.
       end.textContent = timeline.moreLeft ? "" : "Nothing more has come";
@@ -124,6 +132,7 @@ export function showTimeline(folder: number | null, tag: string | null, frame: F
     const opened = await ask<Opened>(`/api/timeline?${view}`, signal);
     if (signal.aborted) return;
     timeline.open(opened);
+    loaded = true;
     undoable = opened.undo;
     showLook();
 
@@ -165,7 +174,10 @@ export function showTimeline(folder: number | null, tag: string | null, frame: F
     const added = cards.map(row);
     rows.push(...added);
     list.append(...added);
+    // The reader who has called them from the keyboard goes on from the first one.
+    const called = end.contains(document.activeElement);
     tellEnd();
+    if (called) cardFocus(added[0])?.focus();
     seeEnd();
     newest.hidden = !timeline.unseenLeft;
   }
@@ -210,12 +222,18 @@ export function showTimeline(folder: number | null, tag: string | null, frame: F
     undoable = false;
     showWayBack();
     inTurn(async () => {
-      const told = await timeline.send((ids, rev) => untilAnswered(() => post<Marked>("/api/seen", { ids, rev })));
+      const told = await timeline.send(async (ids, rev) => {
+        const marked = await untilAnswered(() => post<Marked>("/api/seen", { ids, rev }));
+        frame.recount();
+        return marked;
+      });
       if (signal.aborted) return;
       if (told === "stale") await reload();
       else if (told === "news") await loadMore();
     });
   }
+
+  const endOnScreen = () => end.getBoundingClientRect().bottom <= window.innerHeight + 1;
 
   /**
    * With the end of the timeline on the screen, every entry on the screen is
@@ -224,7 +242,22 @@ export function showTimeline(folder: number | null, tag: string | null, frame: F
    */
   function seeEnd(): void {
     if (document.hidden || main.closest("[inert]")) return;
-    if (end.getBoundingClientRect().bottom <= window.innerHeight + 1 && timeline.seeEnd()) send();
+    if (endOnScreen() && timeline.seeEnd()) send();
+  }
+
+  /**
+   * The entries that the server counts and the page lacks join below the
+   * screen. With the end on the screen they would be seen as they come, and
+   * there they wait until the reader calls them.
+   */
+  function counted(left: number): void {
+    if (!loaded || timeline.moreLeft) return;
+    const lacking = left > timeline.unreported;
+    if (lacking && !endOnScreen()) more(true);
+    else if (lacking && !offered) {
+      offered = true;
+      end.replaceChildren(button("More has come", () => more(true)));
+    } else if (!lacking && offered) tellEnd();
   }
 
   /** Marks the cards that the scrolling has moved past the top edge. */
@@ -362,6 +395,7 @@ export function showTimeline(folder: number | null, tag: string | null, frame: F
         moving = false;
       }
       await load();
+      frame.recount();
       // The focus of a button that the view has hidden goes on to the reading
       // position, or at the end of the timeline to a button that is left.
       const lost = document.activeElement === pressed || document.activeElement === document.body;
@@ -432,5 +466,5 @@ export function showTimeline(folder: number | null, tag: string | null, frame: F
     await load();
     clearTimeout(waiting);
   });
-  return check;
+  return { uncovered: check, counted };
 }
