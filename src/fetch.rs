@@ -565,7 +565,13 @@ mod tests {
 
         refresh(&app, due(0).await.unwrap().pop().unwrap()).await;
         let one = words::sought("One").unwrap();
-        let found = app.store.run(move |store| store.search(1, &one, None));
+        let all = store::View {
+            folder: None,
+            tag: None,
+        };
+        let found = app
+            .store
+            .run(move |store| store.search(1, all, &one, true, None));
         assert_eq!(found.await.unwrap().0[0].headline, "One");
         assert!(due(INTERVAL - 60).await.unwrap().is_empty());
 

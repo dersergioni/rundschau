@@ -15,7 +15,10 @@ use crate::{opml, words};
 
 pub use readers::{Account, Invited, SESSION_LASTS, Session, name_key};
 
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/001_schema.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/001_schema.sql"),
+    include_str!("../migrations/002_whole_words.sql"),
+];
 
 /// The version of the schema that this program writes, kept in the file as
 /// its `user_version`.
@@ -175,6 +178,9 @@ pub struct Card {
     pub time: i64,
     /// The place in the order of seeing, absent while unseen.
     pub place: Option<i64>,
+    /// Whether the entry waits in the timeline of the reader. One that is
+    /// kept for the search only has no place there and does not wait.
+    pub unseen: bool,
     pub bookmarked: bool,
     pub description: String,
     /// Whether the entry has a picture, or may have one on the page of its article.
@@ -236,7 +242,8 @@ pub enum Added {
 
 /// What a card shows of an entry `e`, with the reader's source `s`, place in
 /// the timeline `t` and bookmark `b`.
-const CARD: &str = "e.id, e.headline, e.link, s.title, e.time, t.seen, b.at IS NOT NULL,
+const CARD: &str = "e.id, e.headline, e.link, s.title, e.time, t.seen,
+    (t.seen IS NULL AND t.hidden = 0) IS TRUE, b.at IS NOT NULL,
     e.description,
     (e.picture IS NOT NULL AND e.picture IS NOT e.picture_failed)
     OR e.page_picture IS NOT NULL OR (e.page_asked = 0 AND e.link IS NOT NULL),
@@ -247,7 +254,9 @@ const CARD: &str = "e.id, e.headline, e.link, s.title, e.time, t.seen, b.at IS N
 const VIEW: &str = "FROM timeline t
     JOIN entry e ON e.id = t.entry_id
     JOIN source s ON s.reader_id = t.reader_id AND s.feed_id = e.feed_id";
-const IN_VIEW: &str = "WHERE t.reader_id = ?1 AND t.hidden = 0 AND (?2 IS NULL OR s.folder_id = ?2)
+const IN_VIEW: &str = "WHERE t.reader_id = ?1 AND t.hidden = 0";
+/// Narrows the sources `s` to the folder and the tag of a view.
+const OF_VIEW: &str = "AND (?2 IS NULL OR s.folder_id = ?2)
     AND (?3 IS NULL OR EXISTS (SELECT 1 FROM source_tag WHERE source_id = s.id AND tag = ?3))";
 
 /// Whether the entry `e` is hidden from the reader `r`: a Short of YouTube
@@ -260,7 +269,7 @@ fn cards_in_view(which: &str) -> String {
     format!(
         "SELECT {CARD} {VIEW}
          LEFT JOIN bookmark b ON b.reader_id = t.reader_id AND b.entry_id = t.entry_id
-         {IN_VIEW} {which}"
+         {IN_VIEW} {OF_VIEW} {which}"
     )
 }
 
@@ -382,10 +391,11 @@ impl Store {
                     source: r.get(3)?,
                     time: r.get(4)?,
                     place: r.get(5)?,
-                    bookmarked: r.get(6)?,
-                    description: r.get(7)?,
-                    picture: r.get(8)?,
-                    discussion: r.get(9)?,
+                    unseen: r.get(6)?,
+                    bookmarked: r.get(7)?,
+                    description: r.get(8)?,
+                    picture: r.get(9)?,
+                    discussion: r.get(10)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?)
@@ -450,7 +460,7 @@ impl Store {
         // range of ids would have it read every entry of the reader.
         let ids: Vec<i64> = tx
             .prepare(&format!(
-                "SELECT t.entry_id {VIEW} {IN_VIEW} AND t.seen IS NULL AND +t.entry_id <= ?4
+                "SELECT t.entry_id {VIEW} {IN_VIEW} {OF_VIEW} AND t.seen IS NULL AND +t.entry_id <= ?4
                  ORDER BY t.time, t.entry_id"
             ))?
             .query_map(params![reader, view.folder, view.tag, head], |r| r.get(0))?
@@ -513,7 +523,7 @@ impl Store {
             &format!(
                 "UPDATE timeline SET seen = NULL
                  WHERE reader_id = ?1 AND seen >= ?4
-                   AND entry_id IN (SELECT t.entry_id {VIEW} {IN_VIEW} AND t.seen >= ?4)"
+                   AND entry_id IN (SELECT t.entry_id {VIEW} {IN_VIEW} {OF_VIEW} AND t.seen >= ?4)"
             ),
             params![reader, view.folder, view.tag, place],
         )?;
@@ -569,12 +579,15 @@ impl Store {
 
     /// The entries whose headlines the index of the search gives for
     /// `sought`, among those of the feeds that the reader has or had as
-    /// sources, the newest first: a page of them from before `before`, a
-    /// time and an id, and whether more follow.
+    /// sources in the folder and with the tag of the view, the newest
+    /// first: a page of them from before `before`, a time and an id, and
+    /// whether more follow. Without `past` only those that wait unseen.
     pub fn search(
         &self,
         reader: i64,
+        view: View<'_>,
         sought: &str,
+        past: bool,
         before: Option<(i64, i64)>,
     ) -> Result<(Vec<Card>, bool)> {
         let sql = format!(
@@ -584,11 +597,25 @@ impl Store {
              JOIN source s ON s.reader_id = ?1 AND s.feed_id = e.feed_id
              LEFT JOIN timeline t ON t.reader_id = s.reader_id AND t.entry_id = e.id
              LEFT JOIN bookmark b ON b.reader_id = s.reader_id AND b.entry_id = e.id
-             WHERE headline_index MATCH ?2 AND (e.time, e.id) < (?3, ?4)
-             ORDER BY e.time DESC, e.id DESC LIMIT ?5"
+             WHERE headline_index MATCH ?4 {OF_VIEW}
+                 AND (?5 OR (t.seen IS NULL AND t.hidden = 0))
+                 AND (e.time, e.id) < (?6, ?7)
+             ORDER BY e.time DESC, e.id DESC LIMIT ?8"
         );
         let (time, id) = before.unwrap_or((i64::MAX, i64::MAX));
-        let mut cards = self.cards(&sql, params![reader, sought, time, id, FOUND_PAGE + 1])?;
+        let mut cards = self.cards(
+            &sql,
+            params![
+                reader,
+                view.folder,
+                view.tag,
+                sought,
+                past,
+                time,
+                id,
+                FOUND_PAGE + 1
+            ],
+        )?;
         let more = cards.len() as i64 > FOUND_PAGE;
         cards.truncate(FOUND_PAGE as usize);
         Ok((cards, more))
@@ -1919,7 +1946,7 @@ mod tests {
         s.skip_to_newest(ME, ALL, s.head().unwrap()).unwrap();
         let sought = words::sought("short").unwrap();
         assert_eq!(
-            headlines(&s.search(ME, &sought, None).unwrap().0),
+            headlines(&s.search(ME, ALL, &sought, true, None).unwrap().0),
             ["short"]
         );
 
@@ -2496,7 +2523,7 @@ mod tests {
         add(&mut s, url, None, &f, later).unwrap();
         let found = |s: &Store, reader: i64, typed: &str| -> Vec<String> {
             let (cards, more) = s
-                .search(reader, &words::sought(typed).unwrap(), None)
+                .search(reader, ALL, &words::sought(typed).unwrap(), true, None)
                 .unwrap();
             assert!(!more);
             cards.into_iter().map(|c| c.headline).collect()
@@ -2508,6 +2535,10 @@ mod tests {
         );
         assert_eq!(found(&s, ME, "ии"), ["ИИ и выборка данных"]);
         assert_eq!(found(&s, ME, "release rust"), ["Rust 1.100 released"]);
+        // The last word is found by its beginning, wherever its stem ends, until something follows it.
+        assert_eq!(found(&s, ME, "rust releas"), ["Rust 1.100 released"]);
+        assert_eq!(found(&s, ME, "бундест"), ["Выборы в бундестаг"]);
+        assert!(found(&s, ME, "бундест ").is_empty());
         assert!(found(&s, ME, "выборы rust").is_empty());
         // Another reader has no source with this feed.
         assert!(found(&s, GUEST, "выборы").is_empty());
@@ -2528,6 +2559,59 @@ mod tests {
     }
 
     #[test]
+    fn a_search_stays_in_its_view_and_leaves_out_the_past_when_asked() {
+        // a1 to a3 are in the folder Photo, b1 and b2 in the default one, with a tag.
+        let mut s = store();
+        s.add_folder(ME, "Photo").unwrap();
+        s.change_source(ME, 1, None, Some(2)).unwrap();
+        let old = entry("b1", Some(NOW - 30 * FIRST_DAY));
+        let f = feed(vec![entry("b2", Some(NOW - HOUR)), old]);
+        add(&mut s, "https://example.org/b", None, &f, NOW).unwrap();
+        s.tag_source(ME, 2, "Video", true).unwrap();
+        s.mark_seen(ME, &[id(&s, "a1")]).unwrap();
+
+        // What is past stands in brackets.
+        let found = |folder: Option<i64>, tag: Option<&str>, typed: &str, past: bool| {
+            let sought = words::sought(typed).unwrap();
+            let view = View { folder, tag };
+            let (cards, _) = s.search(ME, view, &sought, past, None).unwrap();
+            let told = cards.iter().map(|c| match c.unseen {
+                true => c.headline.clone(),
+                false => format!("({})", c.headline),
+            });
+            told.collect::<Vec<_>>().join(" ")
+        };
+        assert_eq!(found(Some(2), None, "a", true), "a3 a2 (a1)");
+        assert_eq!(found(Some(2), None, "a", false), "a3 a2");
+        assert_eq!(found(Some(2), None, "b", true), "");
+        assert_eq!(found(None, Some("Video"), "b", true), "b2 (b1)");
+        assert_eq!(found(None, Some("Video"), "b", false), "b2");
+        assert_eq!(found(Some(2), Some("Video"), "b", true), "");
+        assert_eq!(found(None, None, "a", false), "a3 a2");
+    }
+
+    #[test]
+    fn the_index_of_an_older_database_is_made_anew() {
+        let mut s = Store::open(":memory:").unwrap();
+        let titled = Entry {
+            headline: "Безопасность".into(),
+            ..entry("a", Some(NOW))
+        };
+        let f = feed(vec![titled]);
+        add(&mut s, "https://example.org/a", None, &f, NOW).unwrap();
+        // The first schema had the stems alone.
+        let before = "UPDATE headline_index SET words = 'безопасн'; PRAGMA user_version = 1;";
+        s.conn.execute_batch(before).unwrap();
+        let sought = words::sought("безопаснос").unwrap();
+        let found = |s: &Store| s.search(ME, ALL, &sought, true, None).unwrap().0.len();
+        assert_eq!(found(&s), 0);
+
+        migrate(&mut s.conn).unwrap();
+        index_headlines(&mut s.conn).unwrap();
+        assert_eq!(found(&s), 1);
+    }
+
+    #[test]
     fn what_a_search_finds_comes_in_pages() {
         let mut s = Store::open(":memory:").unwrap();
         let entries = (1..=60).rev().map(|n| Entry {
@@ -2543,12 +2627,14 @@ mod tests {
         )
         .unwrap();
         let sought = words::sought("paged").unwrap();
-        let (first, more) = s.search(ME, &sought, None).unwrap();
+        let (first, more) = s.search(ME, ALL, &sought, true, None).unwrap();
         assert!(more);
         assert_eq!(first.len(), 50);
         assert_eq!(first[0].headline, "Paged 60");
         let last = first.last().unwrap();
-        let (rest, more) = s.search(ME, &sought, Some((last.time, last.id))).unwrap();
+        let (rest, more) = s
+            .search(ME, ALL, &sought, true, Some((last.time, last.id)))
+            .unwrap();
         assert!(!more);
         assert_eq!(headlines(&rest)[0], "Paged 10");
         assert_eq!(rest.len(), 10);

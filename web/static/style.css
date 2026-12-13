@@ -152,6 +152,21 @@ select:focus-visible {
   box-shadow: 0 1px 0 var(--ink);
 }
 
+/* A box to tick is the browser's own, in the ink of the page. */
+[type="checkbox"] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+[type="checkbox"]:focus-visible {
+  outline: 3px solid var(--focus);
+  box-shadow: none;
+}
+
 /* The arrow of a list is drawn here, so that the list looks the same in every browser. */
 select {
   padding-right: 30px;
@@ -485,7 +500,8 @@ select {
   border-bottom: 1px solid var(--line);
 }
 
-#bar:has(#tools:empty) {
+/* A view without a search and without tools has no bar on a narrow screen. */
+#bar:has(#search[hidden] + #tools:empty) {
   display: none;
 }
 
@@ -514,19 +530,90 @@ select {
   gap: 0 var(--apart);
 }
 
-/* The look of the timeline stands apart from what the reader does in it. */
-.looks {
+/* The look of the timeline, beside its title. */
+#looks {
   display: flex;
+  flex: none;
   align-items: center;
-  margin-right: auto;
 }
 
-.looks .frame {
+#looks .frame {
   stroke-linejoin: miter;
 }
 
-.looks [aria-pressed="true"] .frame {
+#looks [aria-pressed="true"] .frame {
   fill: currentColor;
+}
+
+/*
+ * The search of the timeline. Where the bar has room, the field is always
+ * there. Elsewhere a button opens it, and it takes the place of the other
+ * buttons until it is left empty.
+ */
+#search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+#search > input {
+  flex: 1 1 200px;
+  min-width: 0;
+  max-width: 320px;
+}
+
+#search label {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+:is(#looks, #search)[hidden],
+#search [hidden] {
+  display: none;
+}
+
+@media (max-width: 999px) {
+  #search:not(.opened) > :not(.open),
+  #search.opened > .open,
+  #bar:has(.opened) #tools {
+    display: none;
+  }
+
+  #search.opened {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+@media (min-width: 1000px) {
+  #search {
+    flex: 1 0 auto;
+  }
+
+  #search > .open {
+    display: none;
+  }
+}
+
+/* A phone has no title in the bar. The first sign there begins where the cards begin, and an open search has the bar for itself. */
+@media (max-width: 729px) {
+  #bar {
+    gap: 0;
+  }
+
+  #looks {
+    margin-left: calc((18px - var(--control)) / 2);
+  }
+
+  #bar:has(.opened) #looks {
+    display: none;
+  }
 }
 
 .for-all {
@@ -600,7 +687,7 @@ select {
     }
 
     #bar,
-    #bar:has(#tools:empty) {
+    #bar:has(#search[hidden] + #tools:empty) {
       top: 0;
       display: flex;
       padding-right: calc(100% - min(100%, var(--column)) + 16px);
@@ -672,7 +759,7 @@ select {
     }
 
     #bar,
-    #bar:has(#tools:empty) {
+    #bar:has(#search[hidden] + #tools:empty) {
       padding-left: calc(var(--panel) + 16px);
       padding-right: calc((100% - min(100%, var(--column))) / 2 + 16px);
     }
@@ -947,21 +1034,16 @@ select {
   margin-top: 16px;
 }
 
-.add,
-.search {
+.add {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
 
-.add input,
-.search input {
-  flex: 1;
+.add input {
+  flex: 1 1 240px;
   min-width: 0;
-}
-
-.search {
-  padding: 16px 16px 8px;
 }
 
 /* A long folder name leaves the address field its room. */
@@ -990,6 +1072,10 @@ select {
 .heading {
   margin: 24px 0 4px;
   font-size: inherit;
+}
+
+.sources > .heading:first-child {
+  margin-top: 0;
 }
 
 .item {

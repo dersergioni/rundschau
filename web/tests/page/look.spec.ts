@@ -100,7 +100,6 @@ test("the heads of the side panel and of the view meet in one line on every view
     for (const hidden of [false, true]) {
       for (const [path, title] of [
         ["/", "All"],
-        ["/search", "Search"],
         ["/sources", "Sources"],
         ["/bookmarks", "Bookmarks"],
         ["/account", "Account"],

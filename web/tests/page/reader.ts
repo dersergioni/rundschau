@@ -26,8 +26,8 @@ export type Reader = {
   tag(source: number, name: string): void;
   /**
    * Adds entries to a source, a minute apart, the last one a minute ago,
-   * with the headlines "<title of the source> 1" and so on. The first
-   * `seen` of them are seen, in their order.
+   * with the headlines "<title of the source> 1" and so on, which the
+   * search finds. The first `seen` of them are seen, in their order.
    */
   entries(source: number, count: number, seen?: number): void;
   /** Makes each entry of a source a Short of YouTube, at "https://www.youtube.com/shorts/<n>", hidden while the reader hides them. */
@@ -148,10 +148,12 @@ export const test = base.extend<{ reader: Reader }>({
            VALUES (?, ?, ?, ?, '', ?, ?, ?, 1)`,
         );
         const show = db.prepare("INSERT INTO timeline (reader_id, entry_id, time, seen) VALUES (1, ?, ?, ?)");
+        const index = db.prepare("INSERT INTO headline_index (rowid, words) VALUES (?, ?)");
         for (let n = 1; n <= count; n++) {
           const time = now - (count - n + 1) * 60;
           const entry = put.run(feed_id, String(n), `https://example.org/${n}`, `${title} ${n}`, time, time, time);
           show.run(entry.lastInsertRowid, time, n <= seen ? ++place : null);
+          index.run(entry.lastInsertRowid, `${title} ${n}`.toLowerCase());
         }
       },
       shorts(source) {

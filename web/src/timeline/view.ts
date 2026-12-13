@@ -1,7 +1,7 @@
 import { Card, Marked, More, Older, Opened, Refused, ask, post, renewPage, untilAnswered } from "../api.js";
 import { cardFocus, cardRow } from "../card.js";
 import { button, element } from "../dom.js";
-import { lookOf, oneLook, setLook, setLookOfAll } from "../looks.js";
+import { lookOf } from "../looks.js";
 import { queryOf } from "../router.js";
 import type { Frame } from "../shell.js";
 import { when } from "../time.js";
@@ -19,14 +19,14 @@ const SEEN_ABOVE = 2;
 /** A view that has waited this long for its turn says so, in ms. */
 const WAITING_AFTER = 1000;
 
-const PICTURES = `<svg viewBox="0 0 18 18" aria-hidden="true"><path class="frame" d="M2.75 2.75h5v5h-5zM10.25 2.75h5v5h-5zM2.75 10.25h5v5h-5zM10.25 10.25h5v5h-5z" /></svg>`;
-
 /** What the shell tells a timeline on the screen. */
 export type TimelineView = {
   /** The menu that lay over it has closed. */
   uncovered(): void;
   /** The server counts so many unseen entries in it. */
   counted(left: number): void;
+  /** Its look has changed. */
+  relook(): void;
 };
 
 /** Shows the common timeline or the timeline of one folder, each narrowed by a tag when one is given. */
@@ -46,19 +46,8 @@ export function showTimeline(folder: number | null, tag: string | null, frame: F
   mark.role = "separator";
   mark.ariaLabel = "Unseen from here";
 
-  // The look of this timeline, and the button that gives it to every timeline.
-  const pictures = element("button", "icon");
-  pictures.innerHTML = PICTURES;
-  pictures.setAttribute("aria-label", "Pictures");
-  pictures.title = "Tiles with pictures";
-  const forAll = element("button", "for-all", "For all");
-  forAll.title = "Give every timeline this look";
-  forAll.hidden = true;
-  const looks = element("span", "looks");
-  looks.append(pictures, forAll);
   let look = lookOf(folder);
-  // Whether the reader has changed the look here: "For all" is offered after that.
-  let lookChanged = false;
+  list.classList.toggle("tiles", look === "pictures");
 
   // The way back has one place in the bar: "Read from here" while the top
   // edge is above the reading position, and otherwise "Undo" while the last
@@ -72,7 +61,7 @@ export function showTimeline(folder: number | null, tag: string | null, frame: F
   // Shown while there is something to skip.
   const newest = element("button", "newest", "Skip to newest");
   newest.hidden = true;
-  tools.replaceChildren(looks, back, newest);
+  tools.replaceChildren(back, newest);
   showWayBack();
 
   // The rows of the cards of the timeline, in their order.
@@ -106,7 +95,7 @@ export function showTimeline(folder: number | null, tag: string | null, frame: F
 
   function row(card: Card): HTMLElement {
     const el = cardRow(card, look);
-    if (card.place !== null) el.classList.add("seen");
+    el.classList.toggle("seen", !card.unseen);
     return el;
   }
 
@@ -134,7 +123,6 @@ export function showTimeline(folder: number | null, tag: string | null, frame: F
     timeline.open(opened);
     loaded = true;
     undoable = opened.undo;
-    showLook();
 
     rows = timeline.cards.map(row);
     list.replaceChildren(...rows);
@@ -335,13 +323,6 @@ export function showTimeline(folder: number | null, tag: string | null, frame: F
     if (Math.abs(moved) >= 1) window.scrollBy(0, moved);
   }
 
-  /** Shows which look the timeline has, and after a change offers it to the other timelines that have another. */
-  function showLook(): void {
-    pictures.setAttribute("aria-pressed", String(look === "pictures"));
-    list.classList.toggle("tiles", look === "pictures");
-    forAll.hidden = !lookChanged || oneLook();
-  }
-
   /** A time shown as a clock becomes a date when its day is over. */
   function tellTimesAgain(): void {
     for (const time of list.querySelectorAll("time")) {
@@ -349,12 +330,10 @@ export function showTimeline(folder: number | null, tag: string | null, frame: F
     }
   }
 
-  // The rows are drawn anew where they are, and the row at the top edge stays there.
-  pictures.onclick = () => {
-    look = look === "pictures" ? "compact" : "pictures";
-    setLook(folder, look);
-    lookChanged = true;
-    showLook();
+  /** Draws the rows anew in the look that the timeline has now. The row at the top edge stays there. */
+  function relook(): void {
+    look = lookOf(folder);
+    list.classList.toggle("tiles", look === "pictures");
     rows = rows.map((old, at) => {
       const el = row(timeline.cards[at]);
       el.classList.toggle("seen", old.classList.contains("seen"));
@@ -364,14 +343,7 @@ export function showTimeline(folder: number | null, tag: string | null, frame: F
     });
     align();
     keep();
-  };
-
-  forAll.onclick = () => {
-    setLookOfAll(look);
-    const focused = document.activeElement === forAll;
-    forAll.hidden = true;
-    if (focused) pictures.focus();
-  };
+  }
 
   // Whether a press that moves the reading position waits for its turn.
   let moving = false;
@@ -466,5 +438,5 @@ export function showTimeline(folder: number | null, tag: string | null, frame: F
     await load();
     clearTimeout(waiting);
   });
-  return { uncovered: check, counted };
+  return { uncovered: check, counted, relook };
 }

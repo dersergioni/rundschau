@@ -1,79 +1,118 @@
-import { Card, FoundCards, ask } from "./api.js";
-import { cardFocus, cardRow } from "./card.js";
-import { button, element } from "./dom.js";
-import { searchAt } from "./router.js";
-import type { Frame } from "./shell.js";
+import { element } from "./dom.js";
+
+/** The search begins when the reader has paused for this long, in ms. */
+const PAUSE = 200;
+
+const LENS = `<svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="7.75" cy="7.75" r="4.75" /><path d="M11.25 11.25L15.5 15.5" /></svg>`;
+const CROSS = `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4.5 4.5l9 9M13.5 4.5l-9 9" /></svg>`;
+
+/** What the reader seeks in a timeline, and whether among the past entries too: the seen ones and those that never were in the timeline. */
+export type Sought = { words: string; past: boolean };
+
+export type SearchField = {
+  /** Shows the field with the words of the address, or no field on a view that is not searched. */
+  show(words: string | null): void;
+  sought(): Sought;
+};
+
+function iconButton(name: string, sign: string): HTMLButtonElement {
+  const button = element("button", "icon");
+  button.type = "button";
+  button.innerHTML = sign;
+  button.setAttribute("aria-label", name);
+  return button;
+}
 
 /**
- * Shows the search, of `words` when the address names them. The reader
- * types words, and the entries whose headlines have every one of them, in
- * any of its forms, stand below, the newest first. Nothing here marks an
- * entry as seen.
+ * The field in the bar that searches the timeline on the screen while the
+ * reader types. Where the bar is short, a button opens it in the place of
+ * the other buttons, and it closes when it is left empty. `changed` is told
+ * when there is something else to seek, and when there is nothing any more.
  */
-export function showSearch(words: string, frame: Frame): void {
-  const { main, signal } = frame;
-  const form = element("form", "search");
+export function startSearch(form: HTMLFormElement, changed: () => void): SearchField {
+  const open = iconButton("Search", LENS);
+  open.classList.add("open");
   const field = element("input");
-  field.required = true;
   field.autocapitalize = "off";
+  field.autocomplete = "off";
   field.enterKeyHint = "search";
-  field.placeholder = "Words of a headline";
-  field.setAttribute("aria-label", "Search");
-  form.append(field, element("button", "main", "Search"));
-  const list = element("ol", "cards");
-  const end = element("p", "end");
-  end.role = "status";
-  main.replaceChildren(form, list, end);
-  field.focus();
+  field.placeholder = "Search headlines";
+  field.setAttribute("aria-label", "Search headlines");
+  const clear = iconButton("Clear the search", CROSS);
+  const past = element("input");
+  past.type = "checkbox";
+  // The browser keeps the choice, so each device has its own.
+  past.checked = localStorage.getItem("past") !== "off";
+  const label = element("label");
+  label.title = "Search the entries you have seen and the older ones too";
+  label.append(past, "Past entries");
+  form.append(open, field, clear, label);
 
-  // The words that were sought last, and what the list shows of them.
-  let sought = "";
-  let shown: Card[] = [];
-  // The count of the calls, by which an answer that comes too late is known.
-  let calls = 0;
+  let pause = 0;
+  // What `changed` was last told of.
+  let told = "";
 
-  /** Asks for what the search finds: from the newest entry, or what follows the last one shown. */
-  async function load(after?: Card): Promise<void> {
-    const mine = ++calls;
-    const from = after ? `&time=${after.time}&id=${after.id}` : "";
-    end.textContent = "Searching";
-    let found: FoundCards;
-    try {
-      found = await ask<FoundCards>(`/api/search?q=${encodeURIComponent(sought)}${from}`, signal);
-    } catch (e) {
-      // The server has refused the search, or the reader has left.
-      if (mine === calls && !signal.aborted) end.textContent = `Failed: ${(e as Error).message}`;
-      return;
-    }
-    if (mine !== calls || signal.aborted) return;
-    if (!after) {
-      shown = [];
-      list.replaceChildren();
-    }
-    shown.push(...found.cards);
-    list.append(...found.cards.map((card) => cardRow(card)));
-    end.textContent = shown.length === 0 ? "Nothing found" : "";
-    if (found.more) {
-      const more = button("More", async () => {
-        // The reader who goes on from the keyboard goes on from the first entry that comes.
-        const fromKeys = document.activeElement === more;
-        const first = list.children.length;
-        await load(shown.at(-1));
-        if (fromKeys && document.activeElement === document.body) cardFocus(list.children[first])?.focus();
-      });
-      end.append(more);
-    }
+  const words = () => field.value.trim();
+  // The keyboard of a touch screen leaves its room to the entries when the field is done with.
+  const touched = () => matchMedia("(pointer: coarse)").matches;
+
+  function draw(): void {
+    const on = words() !== "";
+    // The focus on the button that opens the field is no opening yet: the press would lose its button.
+    const inside = form.contains(document.activeElement) && document.activeElement !== open;
+    form.classList.toggle("opened", on || inside);
+    clear.hidden = label.hidden = !on;
   }
 
+  /** Tells what the field holds now, unless it has been told. A space after the last word ends the word, and the search is another one. */
+  function tell(): void {
+    clearTimeout(pause);
+    const now = words() && field.value;
+    if (now === told) return;
+    told = now;
+    changed();
+  }
+
+  open.onclick = () => {
+    form.classList.add("opened");
+    field.focus();
+  };
+  field.oninput = () => {
+    draw();
+    clearTimeout(pause);
+    pause = setTimeout(tell, words() ? PAUSE : 0);
+  };
   form.onsubmit = (e) => {
     e.preventDefault();
-    sought = field.value;
-    // The address names the search, so that the reader comes back to it.
-    history.replaceState(null, "", searchAt(sought));
-    void load();
+    tell();
+    if (touched()) field.blur();
   };
-  if (words) {
-    field.value = sought = words;
-    void load();
-  }
+  clear.onclick = () => {
+    field.value = "";
+    tell();
+    if (touched()) draw();
+    else field.focus();
+  };
+  field.onkeydown = (e) => {
+    if (e.key !== "Escape") return;
+    if (field.value === "") field.blur();
+    else clear.click();
+  };
+  past.onchange = () => {
+    localStorage.setItem("past", past.checked ? "on" : "off");
+    changed();
+  };
+  form.addEventListener("focusin", draw);
+  form.addEventListener("focusout", () => setTimeout(draw));
+
+  return {
+    show(sought) {
+      form.hidden = sought === null;
+      clearTimeout(pause);
+      told = sought ?? "";
+      if (field.value !== told) field.value = told;
+      draw();
+    },
+    sought: () => ({ words: told, past: past.checked }),
+  };
 }

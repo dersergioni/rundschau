@@ -11,6 +11,8 @@ export type Card = {
   time: number;
   /** The place in the order of seeing, null while unseen. */
   place: number | null;
+  /** Whether the entry waits in the timeline. One that is kept for the search only has no place there and does not wait. */
+  unseen: boolean;
   bookmarked: boolean;
   description: string;
   /** Whether the entry has a picture, or may have one, at `/api/entries/<id>/picture`. */

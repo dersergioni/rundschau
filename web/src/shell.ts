@@ -3,10 +3,11 @@ import { Folder, ask, renewPage } from "./api.js";
 import { showBookmarks } from "./bookmarks.js";
 import { element } from "./dom.js";
 import { startFolders } from "./folders.js";
-import { keepLooksOf } from "./looks.js";
+import { FoundView, showFound } from "./found.js";
+import { keepLooksOf, startLooks } from "./looks.js";
 import { startPanel } from "./panel.js";
 import { Route, start, timelineAt } from "./router.js";
-import { showSearch } from "./search.js";
+import { startSearch } from "./search.js";
 import { showSources } from "./sources.js";
 import { showTags } from "./tags.js";
 import { startTheme } from "./theme.js";
@@ -44,8 +45,9 @@ export function startShell(): void {
   let view = new AbortController();
   // What the view does when the folders have changed.
   let foldersChanged: () => Promise<void> | void = () => {};
-  // The timeline on the screen.
+  // What is on the screen: a timeline, or what a search has found in it.
   let timeline: TimelineView | null = null;
+  let found: FoundView | null = null;
 
   const isOpen = () => side.classList.contains("open");
 
@@ -73,6 +75,17 @@ export function startShell(): void {
   // A screen that becomes wide has no menu.
   matchMedia("(min-width: 730px)").addEventListener("change", () => open(false));
   startPanel(part("panel-button") as HTMLButtonElement);
+  const looks = startLooks(part("looks"), () => (timeline ?? found)?.relook());
+  // The words that the reader types stand in the address, so that a search is come back to.
+  const search = startSearch(part("search") as HTMLFormElement, () => {
+    if (route?.view !== "timeline") return;
+    const sought = search.sought();
+    const address = timelineAt(route.folder, route.tag, sought.words);
+    if (!found || !sought.words) return go(address);
+    route.sought = sought.words;
+    history.replaceState(null, "", address);
+    found.seek(sought);
+  });
 
   async function reloadFolders(): Promise<void> {
     await loadFolders();
@@ -99,8 +112,7 @@ export function startShell(): void {
       const shown = route.folder;
       name = shown === null ? "All" : (folders.find((f) => f.id === shown)?.name ?? "");
       if (name && route.tag !== null) name += ` · ${route.tag}`;
-    } else if (route)
-      name = { search: "Search", sources: "Sources", bookmarks: "Bookmarks", account: "Account" }[route.view];
+    } else if (route) name = { sources: "Sources", bookmarks: "Bookmarks", account: "Account" }[route.view];
     part("title").textContent = name;
     part("here").textContent = name;
     if (route?.view === "timeline") {
@@ -130,7 +142,7 @@ export function startShell(): void {
     const shown = route;
     const folder = folders.some((f) => f.id === shown.folder) ? shown.folder : null;
     const tag = shown.tag !== null && tags.includes(shown.tag) ? shown.tag : null;
-    if (folder !== shown.folder || tag !== shown.tag) go(timelineAt(folder, tag));
+    if (folder !== shown.folder || tag !== shown.tag) go(timelineAt(folder, tag, shown.sought));
   }
 
   /** Shows the view. The side panel closes when the reader has gone there, and stays when the page has. */
@@ -139,21 +151,26 @@ export function startShell(): void {
     view = new AbortController();
     route = to;
     foldersChanged = () => {};
-    timeline = null;
+    timeline = found = null;
     if (byReader) open(false);
     main.replaceChildren();
     tools.replaceChildren();
     window.scrollTo(0, 0);
     draw();
+    const shown = to?.view === "timeline" ? to : null;
+    looks.show(shown);
+    search.show(shown && shown.sought);
 
     const edge = () => bar.getBoundingClientRect().bottom;
     const frame: Frame = { main, tools, signal: view.signal, edge, reloadFolders, recount };
     if (to === null) main.append(element("p", "end", "No such page"));
     else if (to.view === "sources") foldersChanged = showSources(frame);
-    else if (to.view === "search") showSearch(to.sought, frame);
     else if (to.view === "bookmarks") showBookmarks(frame);
     else if (to.view === "account") showAccount(frame);
-    else timeline = showTimeline(to.folder, to.tag, frame);
+    else if (to.sought) {
+      found = showFound(to.folder, to.tag, frame);
+      found.seek(search.sought());
+    } else timeline = showTimeline(to.folder, to.tag, frame);
   }
 
   // A page that the server has replaced is loaded again when the reader

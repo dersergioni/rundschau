@@ -10,9 +10,17 @@ const ORIGIN = { given: "this address", declared: "declared by the site", common
 const KIND = { articles: "articles", section: "a section", comments: "comments" };
 const NO_FEED = "No feed found at this address. If the site links one as RSS or Atom, give the address of that link.";
 
+const sources = (n: number) => (n === 1 ? "1 source" : `${n} sources`);
+
+/** Gives a list to choose from its options, each a value with its name. What is chosen stays so while it is there. */
+function fill(select: HTMLSelectElement, options: [value: string, name: string][]): void {
+  const chosen = select.value;
+  select.replaceChildren(...options.map(([value, name]) => new Option(name, value)));
+  if (options.some(([value]) => value === chosen)) select.value = chosen;
+}
+
 /** What an import tells the reader. */
 function report(r: Imported): string {
-  const sources = (n: number) => (n === 1 ? "1 source" : `${n} sources`);
   let text = `${sources(r.added)} added`;
   if (r.present > 0) text += `, ${r.present} already here`;
   text += ".";
@@ -23,7 +31,8 @@ function report(r: Imported): string {
 /**
  * Shows the sources by folder. The reader gives the address of a site,
  * chooses among the feeds that the server finds there, and picks a source
- * to change its title, folder and tags, or to remove it. The folders themselves are changed in the side
+ * to change its title, folder and tags, or to remove it. Words, a folder
+ * and a tag narrow the list. The folders themselves are changed in the side
  * panel, and the function that this one gives back takes the changed
  * folders into the list. The sources leave as an OPML file, the file in
  * which feed readers pass on their sources, and come in from one. The
@@ -41,12 +50,18 @@ export function showSources(frame: Frame): () => Promise<void> {
   const health = element("p", "health");
   const address = element("input");
   const into = element("select");
-  const find = element("button", "main", "Find");
+  const find = element("button", "main", "Find feeds");
   // The feeds found at the address, for the reader to choose from.
   const found = element("div", "found");
   let feeds: Found[] = [];
   // The addresses of the feeds among them that the reader has added.
   const added = new Set<string>();
+
+  // What the list is narrowed to, and how many sources that leaves.
+  const words = element("input");
+  const ofFolder = element("select");
+  const ofTag = element("select");
+  const left = element("p", "address");
 
   let listed: Sources = { folders: [], sources: [], shorts: false, fetched_at: null, backup_at: null };
   // The source that shows its title as a field, with its folder and the button that removes it.
@@ -121,6 +136,34 @@ export function showSources(frame: Frame): () => Promise<void> {
       drawFound();
     };
     return form;
+  }
+
+  function siftForm(): HTMLFormElement {
+    const form = element("form", "add");
+    form.role = "search";
+    words.autocapitalize = "off";
+    words.spellcheck = false;
+    words.placeholder = "Name, address or tag";
+    words.setAttribute("aria-label", "Words of a source");
+    ofFolder.setAttribute("aria-label", "Sources of the folder");
+    ofTag.setAttribute("aria-label", "Sources with the tag");
+    left.role = "status";
+    words.oninput = ofFolder.onchange = ofTag.onchange = drawList;
+    form.onsubmit = (e) => e.preventDefault();
+    form.append(words, ofFolder, ofTag);
+    return form;
+  }
+
+  /** Whether the list shows the source: one in the chosen folder, with the chosen tag, and with every typed word in its title, its address or its tags. */
+  function sifted(s: Source): boolean {
+    if (ofFolder.value && ofFolder.value !== String(s.folder_id)) return false;
+    if (ofTag.value === "none" ? s.tags.length > 0 : ofTag.value && !s.tags.includes(ofTag.value.slice(1)))
+      return false;
+    const text = [s.title, s.feed_url, ...s.tags].join("\n").toLowerCase();
+    return words.value
+      .toLowerCase()
+      .split(/\s+/)
+      .every((word) => text.includes(word));
   }
 
   // Whether the timelines show the Shorts of YouTube, and the button that changes it.
@@ -352,14 +395,23 @@ export function showSources(frame: Frame): () => Promise<void> {
     // The folder chosen for a new source stays chosen while it is there.
     const kept = folders.find((f) => String(f.id) === into.value) ?? folders.find((f) => f.is_default)!;
     folderSelect(folders, kept.id, into);
+    fill(ofFolder, [["", "All folders"], ...folders.map((f): [string, string] => [String(f.id), f.name])]);
+    const tags = [...new Set(listed.sources.flatMap((s) => s.tags))].sort((a, b) => a.localeCompare(b));
+    // A tag has a sign before it: its name may be that of another value.
+    fill(ofTag, [["", "All tags"], ["none", "No tag"], ...tags.map((tag): [string, string] => [`=${tag}`, tag])]);
   }
 
   function drawList(): void {
+    const all = listed.sources.length;
+    const shown = listed.sources.filter(sifted);
+    left.textContent = shown.length < all ? `${shown.length} of ${sources(all)}` : sources(all);
+    // A folder without sources is told as long as nothing narrows the list.
+    const folders = listed.folders.filter((f) => shown.length === all || shown.some((s) => s.folder_id === f.id));
     const sections = () =>
-      listed.folders.map((f) => {
+      folders.map((f) => {
         const section = element("section");
         const items = element("ul");
-        items.append(...listed.sources.filter((s) => s.folder_id === f.id).map(item));
+        items.append(...shown.filter((s) => s.folder_id === f.id).map(item));
         section.append(element("h2", "heading", f.name), items);
         return section;
       });
@@ -385,7 +437,8 @@ export function showSources(frame: Frame): () => Promise<void> {
   }
 
   const page = element("div", "sources");
-  page.append(addForm(), note, found, list, shorts, exchange(), told, health);
+  page.append(element("h2", "heading", "Add a source"), addForm(), note, found);
+  page.append(element("h2", "heading", "Your sources"), siftForm(), left, list, shorts, exchange(), told, health);
   main.replaceChildren(page);
   void load();
   return load;

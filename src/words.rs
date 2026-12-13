@@ -12,25 +12,40 @@ const SOUGHT: usize = 16;
 /// would be the word "и".
 const SHORT: usize = 3;
 
-/// The words of a headline for the index of the search: each in the forms
-/// under which it is found.
+/// The words of a headline for the index of the search: each as it stands,
+/// which is found by its beginning, and in the forms that it shares with
+/// its other forms.
 pub fn of_headline(headline: &str) -> String {
-    let forms: Vec<String> = words(headline).flat_map(|word| forms(&word)).collect();
-    forms.join(" ")
+    let mut all = Vec::new();
+    for word in words(headline) {
+        let mut forms = forms(&word);
+        if !forms.contains(&word) {
+            forms.push(word);
+        }
+        all.append(&mut forms);
+    }
+    all.join(" ")
 }
 
 /// What the index is asked for the words that a reader has typed: the
-/// headlines that have every one of them, in any of its forms. Nothing when
-/// no word was typed.
+/// headlines that have every one of them, in any of its forms. The last
+/// word may still be under way, until something follows it, and finds every
+/// word that begins so. Nothing when no word was typed.
 pub fn sought(typed: &str) -> Option<String> {
-    let each: Vec<String> = words(typed)
-        .take(SOUGHT)
-        .map(|word| {
-            let forms: Vec<String> = forms(&word)
+    let words: Vec<String> = words(typed).take(SOUGHT).collect();
+    let under_way = typed.ends_with(char::is_alphanumeric);
+    let each: Vec<String> = words
+        .iter()
+        .enumerate()
+        .map(|(n, word)| {
+            let mut asked: Vec<String> = forms(word)
                 .iter()
                 .map(|form| format!("\"{form}\""))
                 .collect();
-            format!("({})", forms.join(" OR "))
+            if under_way && n + 1 == words.len() {
+                asked.push(format!("\"{word}\" *"));
+            }
+            format!("({})", asked.join(" OR "))
         })
         .collect();
     (!each.is_empty()).then(|| each.join(" AND "))
@@ -89,14 +104,22 @@ mod tests {
         same(&["Bundestag", "Bundes\u{ad}tag", "Bundes\u{200b}tag"]);
         // A short word and a number stay as they are.
         assert_eq!(of_headline("ИИ и AI в C++ 26"), "ии и ai в c 26");
+        // A longer one is there as it stands as well.
+        assert_eq!(of_headline("Wahlen"), "wahl wahlen");
+        assert_eq!(of_headline("Выборы"), "выбор выборы");
     }
 
     #[test]
     fn a_search_asks_for_every_word_in_any_of_its_forms() {
-        assert_eq!(sought("выборы"), Some("(\"выбор\")".into()));
+        assert_eq!(sought("выборы "), Some("(\"выбор\")".into()));
         assert_eq!(
             sought(" Wahlen, 2026! "),
             Some("(\"wahl\" OR \"wahlen\") AND (\"2026\")".into())
+        );
+        // The last word may be no more than begun.
+        assert_eq!(
+            sought("Wahlen Bund"),
+            Some("(\"wahl\" OR \"wahlen\") AND (\"bund\" OR \"bund\" *)".into())
         );
         assert_eq!(sought(" «» "), None);
         assert_eq!(

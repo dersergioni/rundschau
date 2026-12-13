@@ -10,6 +10,7 @@ function card(id: number, place: number | null = null): Card {
     source: "Site",
     time: 1000 + id,
     place,
+    unseen: place === null,
     bookmarked: false,
     description: "",
     picture: false,

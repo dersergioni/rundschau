@@ -73,7 +73,6 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/folder/{id}", get(page))
         .route("/sources", get(page))
         .route("/bookmarks", get(page))
-        .route("/search", get(page))
         .route("/account", get(page))
         .route("/join/{token}", get(page))
         .merge(account::open())
@@ -514,7 +513,12 @@ const SEARCH_BYTES: usize = 200;
 
 #[derive(Deserialize)]
 struct Sought {
+    folder: Option<i64>,
+    tag: Option<String>,
     q: String,
+    /// Whether the entries that the reader has seen or never had in the
+    /// timeline are searched as well as the unseen ones.
+    past: bool,
     /// The time and the id of the last entry that the page has of this
     /// search, when it asks for those that follow.
     time: Option<i64>,
@@ -527,8 +531,8 @@ struct FoundEntries {
     more: bool,
 }
 
-/// The entries whose headlines have every word of the search, in any of its
-/// forms, the newest first.
+/// The entries of a view whose headlines have every word of the search, in
+/// any of its forms, the newest first.
 async fn search(State(app): Shared, me: Session, Query(q): Query<Sought>) -> Reply<FoundEntries> {
     if q.q.len() > SEARCH_BYTES {
         return Err(bad("the search is too long"));
@@ -536,8 +540,14 @@ async fn search(State(app): Shared, me: Session, Query(q): Query<Sought>) -> Rep
     let before = q.time.zip(q.id);
     let (cards, more) = match words::sought(&q.q) {
         Some(sought) => {
-            let found = move |store: &mut store::Store| store.search(me.reader, &sought, before);
-            app.store.run(found).await?
+            let found = app.store.run(move |store| {
+                let view = View {
+                    folder: q.folder,
+                    tag: q.tag.as_deref(),
+                };
+                store.search(me.reader, view, &sought, q.past, before)
+            });
+            found.await?
         }
         None => (Vec::new(), false),
     };
@@ -1211,13 +1221,20 @@ mod tests {
         let (api, site) = (server(false).await, site().await);
         let new = json!({ "feed_url": format!("{site}/feed") });
         call(Method::POST, format!("{api}/api/sources"), new).await;
-        let search = |q: &str| call(Method::GET, format!("{api}/api/search?q={q}"), Value::Null);
+        let search = |q: &str| {
+            let address = format!("{api}/api/search?past=true&q={q}");
+            call(Method::GET, address, Value::Null)
+        };
 
         let (status, found) = search("ones").await;
         assert_eq!(status, 200);
         assert_eq!(found["cards"][0]["headline"], "One");
         assert_eq!(found["more"], false);
         assert_eq!(search("two").await.1, json!({ "cards": [], "more": false }));
+        assert_eq!(
+            search("one&tag=Photo").await.1,
+            json!({ "cards": [], "more": false })
+        );
         assert_eq!(search("%20").await.1, json!({ "cards": [], "more": false }));
         refused(
             search(&"a".repeat(201)).await,

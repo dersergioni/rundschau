@@ -34,6 +34,50 @@ test("the sources stand under their folders", async ({ page, reader }) => {
   await expect(under(page, "Photo")).toHaveText(["Photo story"]);
 });
 
+test("words, a folder and a tag narrow the list of sources", async ({ page, reader }) => {
+  const photo = reader.folder("Photo");
+  const [channel, story] = [reader.source("Camera channel", photo), reader.source("Photo story", photo)];
+  for (const source of [channel, reader.source("Lecture")]) reader.tag(source, "YouTube");
+  reader.tag(story, "Daily");
+  reader.source("News");
+  await page.goto(`${reader.url}/sources`);
+  const names = page.locator("section .name");
+  const [words, folder, tag] = ["Words of a source", "Sources of the folder", "Sources with the tag"].map((label) =>
+    page.getByLabel(label),
+  );
+  const count = page.locator(".sources").getByText(/^\d+( of \d+)? sources?$/);
+  await expect(count).toHaveText("4 sources");
+
+  await tag.selectOption("YouTube");
+  await expect(names).toHaveText(["Lecture", "Camera channel"]);
+  await expect(count).toHaveText("2 of 4 sources");
+  await folder.selectOption("Photo");
+  await expect(names).toHaveText(["Camera channel"]);
+  await expect(page.getByRole("heading", { name: "Default" })).toHaveCount(0);
+  await folder.selectOption("All folders");
+  await tag.selectOption("No tag");
+  await expect(names).toHaveText(["News"]);
+  await tag.selectOption("All tags");
+
+  // Each word is in the title, the address or a tag.
+  await words.fill("youtube CAM");
+  await expect(names).toHaveText(["Camera channel"]);
+  await words.fill("example.org/photo");
+  await expect(names).toHaveText(["Photo story"]);
+  await words.fill("nothing");
+  await expect(count).toHaveText("0 of 4 sources");
+
+  // The list stays narrowed while a source in it changes, and the row stays until the reader is done with it.
+  await words.fill("");
+  await tag.selectOption("Daily");
+  await names.click();
+  await button(page, "Daily").click();
+  await expect(button(page, "Daily")).toHaveCount(0);
+  await button(page, "Done").click();
+  await expect(tag).toHaveValue("");
+  await expect(count).toHaveText("4 sources");
+});
+
 test("the Shorts of YouTube come into the timeline when the reader shows them", async ({ page, reader }) => {
   reader.entries(reader.source("News"), 1);
   const channel = reader.source("Channel");
@@ -165,7 +209,7 @@ test("the reader chooses among the feeds that the server finds at a site", async
   const address = page.getByPlaceholder("Site or YouTube channel address");
   await address.fill("example.org");
   await page.getByLabel("Folder of the new source").selectOption({ label: "Photo" });
-  await button(page, "Find").click();
+  await button(page, "Find feeds").click();
 
   const found = page.locator(".found .item");
   await expect(found).toHaveCount(2);
@@ -189,7 +233,7 @@ test("the reader chooses among the feeds that the server finds at a site", async
   // With the last feed of a site added, the list closes by itself.
   feeds.pop();
   await address.fill("example.org");
-  await button(page, "Find").click();
+  await button(page, "Find feeds").click();
   await found.getByRole("button", { name: "Add" }).click();
   await expect(found).toHaveCount(0);
   await expect(address).toHaveValue("");
@@ -197,7 +241,7 @@ test("the reader chooses among the feeds that the server finds at a site", async
   // An address without a feed stays, for the reader to mend it.
   feeds.pop();
   await address.fill("example.org/nothing");
-  await button(page, "Find").click();
+  await button(page, "Find feeds").click();
   await expect(page.locator(".sources .note")).toHaveText(
     "No feed found at this address. If the site links one as RSS or Atom, give the address of that link.",
   );
@@ -250,10 +294,10 @@ test("an address that is refused stays in its field", async ({ page, reader }) =
   const address = page.getByPlaceholder("Site or YouTube channel address");
   // The server asks only public addresses, and this one is the reader's own.
   await address.fill(`${reader.url}/feed`);
-  await button(page, "Find").click();
+  await button(page, "Find feeds").click();
   await expect(page.locator(".sources .note")).toContainText("Failed: ");
   await expect(address).toHaveValue(`${reader.url}/feed`);
-  await expect(button(page, "Find")).toBeEnabled();
+  await expect(button(page, "Find feeds")).toBeEnabled();
 });
 
 test("a change that does not reach the server says so beside it", async ({ page, reader }) => {

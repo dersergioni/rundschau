@@ -41,7 +41,14 @@ It is not a public service: nobody signs up, and every choice here serves the on
 - The server downloads a picture when a page first shows it, makes it small and keeps it. It asks the page of an article for its picture at that moment too, once. The sites hear from the server and never from the reader's device.
 - An entry from a discussion site such as Lobsters or Hacker News is one card with two links, to the article and to the discussion. What such a feed puts in the place of a description is about the discussion and is not shown.
 - An entry can be bookmarked on its card, and the bookmarks make a list of their own, the last bookmarked first. In a timeline a bookmarked entry stands out as a whole. A bookmark stays when its source is removed.
-- Search covers the headlines of every stored entry of the sources that the reader has or had, and no entry is ever deleted. A headline is found when it has every word of the search, in any form of the word: "выборы" finds "выборов" as well. What is found stands with the newest first, and the search marks nothing as seen.
+
+## Search
+
+- The field above a timeline searches the headlines of that timeline while the reader types: those of the folder and the tag that are chosen, and in the common timeline those of all sources that the reader has or had. Where the screen has no room for the field, a button opens it.
+- A headline is found when it has every word of the search, in any form of the word: "выборы" finds "выборов" as well. The last word is found by its beginning, until a space ends it.
+- What is found takes the place of the timeline, the newest first. The entries that wait in the timeline are bright there and the others dimmed. Nothing is marked as seen meanwhile, and with the field empty the timeline opens again at the reading position.
+- The words stay in the field when the reader goes to another folder or tag.
+- The past entries are searched as well, the seen ones and those that never were in the timeline, and no entry is ever deleted. A box beside the field leaves them out, on each device separately.
 
 ## Sources
 
@@ -50,6 +57,7 @@ It is not a public service: nobody signs up, and every choice here serves the on
 - A new source brings into the timeline, as unseen, its entries published in the 24 hours before it was added. Its older entries are kept for the search only.
 - The title of a source comes from its feed, and the reader can change it.
 - The sources leave with their folders and tags as an OPML file, the format in which feed readers pass on their sources, and the sources of such a file come in. Each goes into the folder of its name, which is made when the reader has none, and one outside folders goes into the default folder. A new source keeps the title and the tags that the file gives it, and its entries come with the next round of fetching. A source that the reader has already stays as it is.
+- A field over the list of sources narrows it to those with the typed words in the title, the address or the tags. Beside it a folder can be chosen, and a tag, or the sources without one.
 - In the list of sources the reader picks a source to change its title, its folder or its tags, or to remove it. A source is removed only after the reader has confirmed it.
 - Every source is in exactly one folder. A source added without a folder goes into the default folder, which always exists. When a folder is removed, its sources move to the default folder.
 - The reader creates, renames and removes folders in the side panel and puts them in an order of the reader's own. A new folder comes last. A folder is removed only after the reader has confirmed it. The changing ends with "Done", or when the reader goes to another view.
