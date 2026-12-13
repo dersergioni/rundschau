@@ -105,8 +105,14 @@ export function showFound(folder: number | null, tag: string | null, frame: Fram
     },
     relook() {
       look = lookOf(folder);
+      // The card at the top edge stays there, and one that the edge cuts comes out from under it.
+      const edge = frame.edge();
+      const at = [...list.children].findIndex((card) => card.getBoundingClientRect().bottom > edge);
+      const top = () => list.children[at]?.getBoundingClientRect().top ?? edge;
+      const before = Math.max(top(), edge);
       list.classList.toggle("tiles", look === "pictures");
       list.replaceChildren(...shown.map(row));
+      window.scrollBy(0, top() - before);
     },
   };
 }

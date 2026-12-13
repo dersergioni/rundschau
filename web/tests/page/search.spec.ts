@@ -122,6 +122,40 @@ test("what is found comes page by page, in the look of the timeline", async ({ p
   await expect(page.locator(".card.pictures").first()).toBeVisible();
 });
 
+test("a change of the look keeps the place among what is found", async ({ page, reader }) => {
+  const news = reader.source("News");
+  reader.entries(news, 60, 60);
+  reader.pictures(news);
+  await page.goto(`${reader.url}/?q=news`);
+  await expect(found(page)).toHaveCount(50);
+  /** The headline of the first card that has not passed the top edge. */
+  const top = () =>
+    page.evaluate(() => {
+      const edge = document.querySelector("#bar")!.getBoundingClientRect().bottom;
+      const cards = [...document.querySelectorAll(".card")];
+      return cards.find((card) => card.getBoundingClientRect().bottom > edge)!.querySelector(".headline")!.textContent;
+    });
+  /** How far under the edge the card with the headline begins. */
+  const under = (headline: string) =>
+    page.evaluate((sought) => {
+      const edge = document.querySelector("#bar")!.getBoundingClientRect().bottom;
+      const cards = [...document.querySelectorAll(".card")];
+      const card = cards.find((one) => one.querySelector(".headline")!.textContent === sought)!;
+      return Math.round(card.getBoundingClientRect().top - edge);
+    }, headline);
+
+  await page.evaluate(() => window.scrollTo(0, 1000));
+  for (const pictures of ["true", "false"]) {
+    const read = await top();
+    await page.getByRole("button", { name: "Pictures" }).click();
+    await expect(page.getByRole("button", { name: "Pictures" })).toHaveAttribute("aria-pressed", pictures);
+    expect(await under(read), read).toBeGreaterThanOrEqual(0);
+    expect(await under(read), read).toBeLessThan(30);
+    // Into the middle of a tile, which is higher than a row.
+    if (pictures === "true") await page.evaluate(() => window.scrollBy(0, 150));
+  }
+});
+
 test("a new search gives up the one before it, and what stands under its cards", async ({ page, reader }) => {
   reader.entries(reader.source("News"), 60, 60);
   reader.entries(reader.source("Story"), 2);
