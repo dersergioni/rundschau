@@ -13,6 +13,8 @@ export type SearchField = {
   /** Shows the field with the words of the address, or no field on a view that is not searched. */
   show(words: string | null): void;
   sought(): Sought;
+  /** Whether the reader is in the field or at what stands beside it. */
+  hasFocus(): boolean;
 };
 
 function iconButton(name: string, sign: string): HTMLButtonElement {
@@ -27,15 +29,17 @@ function iconButton(name: string, sign: string): HTMLButtonElement {
  * The field in the bar that searches the timeline on the screen while the
  * reader types. Where the bar is short, a button opens it in the place of
  * the other buttons, and it closes when it is left empty. `changed` is told
- * when there is something else to seek, and when there is nothing any more.
+ * when there is something else to seek, and when there is nothing any more,
+ * and `left` when the reader goes out of the field.
  */
-export function startSearch(form: HTMLFormElement, changed: () => void): SearchField {
+export function startSearch(form: HTMLFormElement, changed: () => void, left: () => void): SearchField {
   const open = iconButton("Search", LENS);
   open.classList.add("open");
   const field = exactField("Search headlines");
   field.enterKeyHint = "search";
   field.setAttribute("aria-label", "Search headlines");
   const clear = iconButton("Clear the search", CROSS);
+  clear.classList.add("clear");
   const past = element("input");
   past.type = "checkbox";
   // The browser keeps the choice, so each device has its own.
@@ -45,23 +49,29 @@ export function startSearch(form: HTMLFormElement, changed: () => void): SearchF
   label.append(past, "Past entries");
   form.append(open, field, clear, label);
 
+  // Runs while the field holds what has not been told yet.
   let pause = 0;
   // What `changed` was last told of.
   let told = "";
 
   const words = () => field.value.trim();
+  const hasFocus = () => form.contains(document.activeElement);
 
   function draw(): void {
-    const on = words() !== "";
+    const filled = words() !== "";
+    form.classList.toggle("filled", filled);
     // The focus on the button that opens the field is no opening yet: the press would lose its button.
-    const inside = form.contains(document.activeElement) && document.activeElement !== open;
-    form.classList.toggle("opened", on || inside);
-    clear.hidden = label.hidden = !on;
+    form.classList.toggle("opened", filled || (hasFocus() && document.activeElement !== open));
+  }
+
+  function stopPause(): void {
+    clearTimeout(pause);
+    pause = 0;
   }
 
   /** Tells what the field holds now, unless it has been told. A space after the last word ends the word, and the search is another one. */
   function tell(): void {
-    clearTimeout(pause);
+    stopPause();
     const now = words() && field.value;
     if (now === told) return;
     told = now;
@@ -74,7 +84,7 @@ export function startSearch(form: HTMLFormElement, changed: () => void): SearchF
   };
   field.oninput = () => {
     draw();
-    clearTimeout(pause);
+    stopPause();
     pause = setTimeout(tell, PAUSE);
   };
   form.onsubmit = (e) => {
@@ -100,16 +110,24 @@ export function startSearch(form: HTMLFormElement, changed: () => void): SearchF
     changed();
   };
   form.addEventListener("focusin", draw);
-  form.addEventListener("focusout", () => setTimeout(draw));
+  // The focus comes to its next place after this event.
+  form.addEventListener("focusout", () =>
+    setTimeout(() => {
+      draw();
+      if (!hasFocus()) left();
+    }),
+  );
 
   return {
     show(sought) {
       form.hidden = sought === null;
-      clearTimeout(pause);
+      if (sought === null) stopPause();
       told = sought ?? "";
-      if (field.value !== told) field.value = told;
+      // What the reader is typing stays, and is told after its pause.
+      if (!pause && field.value !== told) field.value = told;
       draw();
     },
     sought: () => ({ words: told, past: past.checked }),
+    hasFocus,
   };
 }

@@ -236,6 +236,22 @@ test("a word that gives way to another one leaves the timeline under it unseen",
   await expect.poll(() => reader.unseen()).toHaveLength(0);
 });
 
+test("a letter typed while the timeline comes back stays in the field", async ({ page, reader }) => {
+  reader.entries(reader.source("News"), 3);
+  await page.goto(`${reader.url}/`);
+  await field(page).fill("news");
+  await expect(status(page)).toHaveText("3 found");
+  // Before the browser has gone back.
+  await clear(page).evaluate((button: HTMLButtonElement) => {
+    button.click();
+    const field = document.querySelector<HTMLInputElement>("#search input")!;
+    field.value = "news 2";
+    field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  });
+  await expect(found(page)).toHaveText(["News 2"]);
+  await expect(field(page)).toHaveValue("news 2");
+});
+
 test("the way back ends a search", async ({ page, reader }) => {
   reader.entries(reader.source("News"), 60, 30);
   await page.goto(`${reader.url}/bookmarks`);

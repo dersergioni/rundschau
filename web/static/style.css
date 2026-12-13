@@ -23,10 +23,8 @@
   --place: light-dark(#739b6a, #88b17e);
   --warn: light-dark(#b3261e, #f2867e);
   --bookmarked: color-mix(in srgb, var(--place) 18%, var(--bg));
-  /* The height of the row with the name on a narrow screen, and of the bar. */
+  /* The height of the row with the name, and the least one of the bar. */
   --top: 52px;
-  /* The height of what stands at the top edge over a view without a search: that row, or the bar. */
-  --head: var(--top);
   /* The height of a button and of a field. A finger needs more room than a pointer. */
   --control: 36px;
   /* The room between two controls side by side, so that two words read as two buttons. */
@@ -576,7 +574,7 @@ select {
 }
 
 :is(#looks, #search)[hidden],
-#search [hidden] {
+#search:not(.filled) > :is(.clear, label) {
   display: none;
 }
 
@@ -604,7 +602,7 @@ select {
   }
 
   /* The buttons of the timeline give their room to the box with the first letter, so that the field stays in its place. */
-  #bar:has(#search label:not([hidden])) #tools {
+  #bar:has(.filled) #tools {
     display: none;
   }
 }
@@ -654,10 +652,6 @@ select {
 }
 
 @media (min-width: 730px) {
-  :root {
-    --head: calc(var(--control) + 17px);
-  }
-
   #panel-button {
     display: grid;
   }
@@ -674,14 +668,11 @@ select {
    * both edges of the screen.
    */
   :root:not([data-door]) {
+    /* The bar holds one row of controls, and the name beside it is as high, so that their lines meet. */
+    --top: calc(var(--control) + 2 * 8px + 1px);
+
     #side {
       border-right: 1px solid transparent;
-    }
-
-    /* As high as the bar of the view, so that their lines meet. */
-    .top {
-      height: auto;
-      padding-block: 8px;
     }
 
     #view {
@@ -1096,7 +1087,7 @@ select {
 /* In a long folder its name stays in sight under the head of the page. */
 .sources section > .heading {
   position: sticky;
-  top: var(--head);
+  top: var(--top);
   margin: 20px 0 0;
   padding-block: 4px;
   background: var(--bg);

@@ -53,6 +53,8 @@ export type Ways = {
   replace(path: string): void;
   /** Goes on from a timeline to a search in it, so that the way back ends the search. */
   enterSearch(path: string): void;
+  /** Puts other words in the address of the search on the screen, which stays there. */
+  renameSearch(path: string): void;
   /** Goes back to the timeline at the address. */
   leaveSearch(path: string): void;
 };
@@ -90,6 +92,7 @@ export function start(show: (route: Route | null, byReader: boolean) => void): W
       history.pushState(SEARCH, "", path);
       here(false);
     },
+    renameSearch: (path) => history.replaceState(history.state, "", path),
     leaveSearch(path) {
       if (history.state === SEARCH) history.back();
       else replace(path);

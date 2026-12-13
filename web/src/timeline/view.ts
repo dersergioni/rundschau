@@ -19,8 +19,8 @@ const SEEN_ABOVE = 2;
 
 /** What the shell tells a timeline on the screen. */
 export type TimelineView = {
-  /** The menu that lay over it has closed, or the reader has left the search field. */
-  uncovered(): void;
+  /** The reader looks at it again, after the menu or the search field. */
+  watched(): void;
   /** The server counts so many unseen entries in it. */
   counted(left: number): void;
   /** Its look has changed. */
@@ -223,13 +223,10 @@ export function showTimeline(folder: number | null, tag: string | null, frame: F
 
   /**
    * With the end of the timeline on the screen, every entry on the screen is
-   * seen. A hidden page has nothing on the screen, and neither has one that
-   * lies under the open menu. The reader who is in the search field does not
-   * look at the timeline, which stands there between two words as well.
+   * seen, if the reader looks at it.
    */
   function seeEnd(): void {
-    if (document.hidden || main.closest("[inert]") || document.activeElement?.closest("#search")) return;
-    if (endOnScreen() && timeline.seeEnd()) send();
+    if (frame.isWatched() && endOnScreen() && timeline.seeEnd()) send();
   }
 
   /**
@@ -435,5 +432,5 @@ export function showTimeline(folder: number | null, tag: string | null, frame: F
     await load();
     told();
   });
-  return { uncovered: check, counted, relook };
+  return { watched: check, counted, relook };
 }

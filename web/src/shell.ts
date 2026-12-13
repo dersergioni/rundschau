@@ -23,6 +23,8 @@ export type Frame = {
   signal: AbortSignal;
   /** The top edge of the reading area: the lower border of the bar. */
   edge(): number;
+  /** Whether the reader looks at the view, and not at another page, the menu over it or the search field. */
+  isWatched(): boolean;
   /** Loads the folders and the tags again after the view has changed them, and lets the view take the folders in. */
   reloadFolders(): Promise<void>;
   /** Counts the unseen entries anew after the view has marked some or given some back. */
@@ -64,7 +66,7 @@ export function startShell(): void {
     menuButton.setAttribute("aria-expanded", String(menuIsOpen));
     part("view").inert = menuIsOpen;
     if (back) menuButton.focus();
-    if (closes) timeline?.uncovered();
+    if (closes) timeline?.watched();
   }
   menuButton.onclick = () => open(!isOpen());
   document.addEventListener("keydown", (e) => {
@@ -77,18 +79,18 @@ export function startShell(): void {
   startPanel(part("panel-button") as HTMLButtonElement);
   const looks = startLooks(part("looks"), () => (timeline ?? found)?.relook());
   // The words that the reader types stand in the address, so that a search is come back to.
-  const search = startSearch(part("search") as HTMLFormElement, () => {
+  function seek(): void {
     if (route?.view !== "timeline") return;
     const sought = search.sought();
     const address = timelineAt(route.folder, route.tag, sought.words);
     if (!sought.words) return go.leaveSearch(address);
     if (!found) return go.enterSearch(address);
     route.sought = sought.words;
-    history.replaceState(history.state, "", address);
+    go.renameSearch(address);
     found.seek(sought);
-  });
-  // The reader who leaves the field looks at the timeline again.
-  part("search").addEventListener("focusout", () => setTimeout(() => timeline?.uncovered()));
+  }
+  const search = startSearch(part("search") as HTMLFormElement, seek, () => timeline?.watched());
+  const isWatched = () => !document.hidden && !isOpen() && !search.hasFocus();
 
   async function reloadFolders(): Promise<void> {
     await loadFolders();
@@ -165,7 +167,7 @@ export function startShell(): void {
     search.show(shown && shown.sought);
 
     const edge = () => bar.getBoundingClientRect().bottom;
-    const frame: Frame = { main, tools, signal: view.signal, edge, reloadFolders, recount };
+    const frame: Frame = { main, tools, signal: view.signal, edge, isWatched, reloadFolders, recount };
     if (to === null) main.append(element("p", "end", "No such page"));
     else if (to.view === "sources") foldersChanged = showSources(frame);
     else if (to.view === "bookmarks") showBookmarks(frame);

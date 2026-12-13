@@ -21,7 +21,7 @@ export type FoundView = {
  * newest first. Nothing here marks an entry as seen.
  */
 export function showFound(folder: number | null, tag: string | null, frame: Frame): FoundView {
-  const { main, signal } = frame;
+  const { main } = frame;
   const list = element("ol", "cards");
   // Tells how much is found, and stands apart from the button, which is no news for a screen reader.
   const end = element("p", "end");
@@ -38,7 +38,7 @@ export function showFound(folder: number | null, tag: string | null, frame: Fram
   let shown: Card[] = [];
   // Aborted when the reader seeks something else or leaves.
   let seeking = new AbortController();
-  signal.addEventListener("abort", () => seeking.abort());
+  frame.signal.addEventListener("abort", () => seeking.abort());
 
   function row(card: Card): HTMLElement {
     const el = cardRow(card, look);

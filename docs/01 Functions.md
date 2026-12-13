@@ -46,7 +46,7 @@ It is not a public service: nobody signs up, and every choice here serves the on
 
 - The field above a timeline searches the headlines of that timeline while the reader types: those of the folder and the tag that are chosen, and in the common timeline those of all sources that the reader has or had. Where the screen has no room for the field, a button opens it.
 - A headline is found when it has every word of the search, in any form of the word: "выборы" finds "выборов" as well. The last word is found by its beginning, until a space ends it.
-- What is found takes the place of the timeline, the newest first. The entries that wait in the timeline are bright there and the others dimmed. With the field empty, or with the way back of the browser, the timeline opens again at the reading position. Nothing is marked as seen while the reader is in the search field, between two words either.
+- What is found takes the place of the timeline, the newest first. The entries that wait in the timeline are bright there and the others dimmed. With the field empty, or with the way back of the browser, the timeline opens again at the reading position. A search marks nothing as seen. While the cursor is still in the field, as between two words, the end of the timeline on the screen marks nothing either.
 - The words stay in the field when the reader goes to another folder or tag.
 - The past entries are searched as well, the seen ones and those that never were in the timeline, and no entry is ever deleted. A box beside the field leaves them out, on each device separately.
 
