@@ -44,12 +44,24 @@ export function follow(link: string, here: Route | null, to: Route): string {
   return timelineAt(to.folder, to.tag, here.sought);
 }
 
+/** What the history keeps with a search that the reader has begun in the timeline before it. */
+const SEARCH = "search";
+
+/** The ways in which the page itself goes to another address. */
+export type Ways = {
+  /** Puts the address in the place of the current one. */
+  replace(path: string): void;
+  /** Goes on from a timeline to a search in it, so that the way back ends the search. */
+  enterSearch(path: string): void;
+  /** Goes back to the timeline at the address. */
+  leaveSearch(path: string): void;
+};
+
 /**
  * Shows the view of the address, now and after every move inside the page.
- * Gives the way to put another address in the place of the current one.
  * `show` is told whether the reader has moved, or the page itself has.
  */
-export function start(show: (route: Route | null, byReader: boolean) => void): (path: string) => void {
+export function start(show: (route: Route | null, byReader: boolean) => void): Ways {
   // A view puts itself where the reader stopped.
   history.scrollRestoration = "manual";
   const here = (byReader = true) => show(parse(location.pathname, location.search), byReader);
@@ -68,8 +80,19 @@ export function start(show: (route: Route | null, byReader: boolean) => void): (
   });
   window.addEventListener("popstate", () => here());
   here();
-  return (path) => {
+  const replace = (path: string) => {
     history.replaceState(null, "", path);
     here(false);
+  };
+  return {
+    replace,
+    enterSearch(path) {
+      history.pushState(SEARCH, "", path);
+      here(false);
+    },
+    leaveSearch(path) {
+      if (history.state === SEARCH) history.back();
+      else replace(path);
+    },
   };
 }

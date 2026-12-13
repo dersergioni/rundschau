@@ -1,10 +1,11 @@
 import { Card, FoundCards, ask } from "./api.js";
 import { cardFocus, cardRow } from "./card.js";
-import { button, element } from "./dom.js";
+import { button, element, tellWaiting } from "./dom.js";
 import { lookOf } from "./looks.js";
 import { queryOf } from "./router.js";
 import type { Sought } from "./search.js";
 import type { Frame } from "./shell.js";
+import { inTurn } from "./turn.js";
 
 /** What the shell tells the search on the screen. */
 export type FoundView = {
@@ -22,17 +23,22 @@ export type FoundView = {
 export function showFound(folder: number | null, tag: string | null, frame: Frame): FoundView {
   const { main, signal } = frame;
   const list = element("ol", "cards");
+  // Tells how much is found, and stands apart from the button, which is no news for a screen reader.
   const end = element("p", "end");
   end.role = "status";
-  main.replaceChildren(list, end);
+  const onward = element("p", "end");
+  onward.append(button("More", () => load(true)));
+  onward.hidden = true;
+  main.replaceChildren(list, end, onward);
   let look = lookOf(folder);
   list.classList.toggle("tiles", look === "pictures");
 
   let sought: Sought = { words: "", past: true };
   // What the list shows.
   let shown: Card[] = [];
-  // The count of the calls, by which an answer that comes too late is known.
-  let calls = 0;
+  // Aborted when the reader seeks something else or leaves.
+  let seeking = new AbortController();
+  signal.addEventListener("abort", () => seeking.abort());
 
   function row(card: Card): HTMLElement {
     const el = cardRow(card, look);
@@ -40,50 +46,62 @@ export function showFound(folder: number | null, tag: string | null, frame: Fram
     return el;
   }
 
-  /** Asks for what the search finds: from the newest entry, or what follows the last one shown. What stood there stays until the answer. */
-  async function load(after?: Card): Promise<void> {
-    const mine = ++calls;
-    const query = new URLSearchParams(queryOf(folder, tag));
-    query.set("q", sought.words);
-    query.set("past", String(sought.past));
-    if (after) {
-      query.set("time", String(after.time));
-      query.set("id", String(after.id));
-    }
-    let found: FoundCards;
-    try {
-      found = await ask<FoundCards>(`/api/search?${query}`, signal);
-    } catch (e) {
-      // The server has refused the search, or the reader has left.
-      if (mine === calls && !signal.aborted) end.textContent = `Failed: ${(e as Error).message}`;
-      return;
-    }
-    if (mine !== calls || signal.aborted) return;
-    if (!after) {
+  /**
+   * Asks for what the search finds, after the marks that the reader has
+   * made before: from the newest entry, or what follows the last one shown.
+   * The cards stay until the answer.
+   */
+  function load(following: boolean): void {
+    const { signal } = seeking;
+    const told = tellWaiting(end, signal);
+    inTurn(async () => {
+      if (signal.aborted) return;
+      const query = new URLSearchParams(queryOf(folder, tag));
+      query.set("q", sought.words);
+      query.set("past", String(sought.past));
+      const after = shown.at(-1);
+      if (following && after) {
+        query.set("time", String(after.time));
+        query.set("id", String(after.id));
+      }
+      try {
+        const found = await ask<FoundCards>(`/api/search?${query}`, signal);
+        if (!signal.aborted) show(found, following);
+      } catch (e) {
+        // The server has refused the search, unless it has been given up.
+        if (!signal.aborted) end.textContent = `Failed: ${(e as Error).message}`;
+      }
+      told();
+    });
+  }
+
+  function show(found: FoundCards, following: boolean): void {
+    if (!following) {
       shown = [];
       list.replaceChildren();
       window.scrollTo(0, 0);
     }
+    const first = list.children.length;
+    // The reader who has called for more from the keyboard goes on from the first entry that comes.
+    const called = onward.contains(document.activeElement);
     shown.push(...found.cards);
     list.append(...found.cards.map(row));
-    const nothing = sought.past ? "Nothing found" : "Nothing found among the unseen entries";
-    end.textContent = shown.length === 0 ? nothing : "";
-    if (found.more) {
-      const more = button("More", async () => {
-        // The reader who goes on from the keyboard goes on from the first entry that comes.
-        const fromKeys = document.activeElement === more;
-        const first = list.children.length;
-        await load(shown.at(-1));
-        if (fromKeys && document.activeElement === document.body) cardFocus(list.children[first])?.focus();
-      });
-      end.append(more);
-    }
+    if (called) cardFocus(list.children[first])?.focus();
+    onward.hidden = !found.more;
+    if (found.more) end.textContent = `The newest ${shown.length}`;
+    else if (shown.length > 0) end.textContent = `${shown.length} found`;
+    else end.textContent = sought.past ? "Nothing found" : "Nothing found among the unseen entries";
   }
 
   return {
     seek(to) {
       sought = to;
-      void load();
+      seeking.abort();
+      seeking = new AbortController();
+      // What stands under the cards belongs to the search before.
+      end.textContent = "";
+      onward.hidden = true;
+      load(false);
     },
     relook() {
       look = lookOf(folder);

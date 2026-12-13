@@ -25,6 +25,8 @@
   --bookmarked: color-mix(in srgb, var(--place) 18%, var(--bg));
   /* The height of the row with the name on a narrow screen, and of the bar. */
   --top: 52px;
+  /* The height of what stands at the top edge over a view without a search: that row, or the bar. */
+  --head: var(--top);
   /* The height of a button and of a field. A finger needs more room than a pointer. */
   --control: 36px;
   /* The room between two controls side by side, so that two words read as two buttons. */
@@ -578,15 +580,16 @@ select {
   display: none;
 }
 
-@media (max-width: 999px) {
+@media (max-width: 999.98px) {
   #search:not(.opened) > :not(.open),
   #search.opened > .open,
-  #bar:has(.opened) #tools {
+  #bar:has(.opened) :is(#looks, #tools) {
     display: none;
   }
 
+  /* A long title gives way to what the reader types. */
   #search.opened {
-    flex: 1;
+    flex: 1 0 min(340px, 100%);
     min-width: 0;
   }
 }
@@ -599,20 +602,21 @@ select {
   #search > .open {
     display: none;
   }
+
+  /* The buttons of the timeline give their room to the box with the first letter, so that the field stays in its place. */
+  #bar:has(#search label:not([hidden])) #tools {
+    display: none;
+  }
 }
 
-/* A phone has no title in the bar. The first sign there begins where the cards begin, and an open search has the bar for itself. */
-@media (max-width: 729px) {
+/* A phone has no title in the bar. The first sign there begins where the cards begin. */
+@media (max-width: 729.98px) {
   #bar {
     gap: 0;
   }
 
   #looks {
     margin-left: calc((18px - var(--control)) / 2);
-  }
-
-  #bar:has(.opened) #looks {
-    display: none;
   }
 }
 
@@ -650,6 +654,10 @@ select {
 }
 
 @media (min-width: 730px) {
+  :root {
+    --head: calc(var(--control) + 17px);
+  }
+
   #panel-button {
     display: grid;
   }
@@ -948,6 +956,14 @@ select {
   text-align: center;
 }
 
+.end + .end {
+  padding-top: 0;
+}
+
+.end[hidden] {
+  display: none;
+}
+
 .end a {
   color: var(--ink);
 }
@@ -1036,13 +1052,12 @@ select {
 
 .add {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
 
 .add input {
-  flex: 1 1 240px;
+  flex: 1;
   min-width: 0;
 }
 
@@ -1076,6 +1091,21 @@ select {
 
 .sources > .heading:first-child {
   margin-top: 0;
+}
+
+/* In a long folder its name stays in sight under the head of the page. */
+.sources section > .heading {
+  position: sticky;
+  top: var(--head);
+  margin: 20px 0 0;
+  padding-block: 4px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+
+/* What takes the focus comes to stand clear of that name too. */
+#main .sources section :is(button, input, select, [tabindex]) {
+  scroll-margin-top: calc(2 * var(--top) + 8px);
 }
 
 .item {

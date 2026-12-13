@@ -1,6 +1,6 @@
 import { Card, Marked, More, Older, Opened, Refused, ask, post, renewPage, untilAnswered } from "../api.js";
 import { cardFocus, cardRow } from "../card.js";
-import { button, element } from "../dom.js";
+import { button, element, tellWaiting } from "../dom.js";
 import { lookOf } from "../looks.js";
 import { queryOf } from "../router.js";
 import type { Frame } from "../shell.js";
@@ -16,12 +16,10 @@ const MORE_WITHIN = 2500;
 const ASK_AGAIN_AFTER = 30_000;
 /** The page opens with this many seen entries above the reading position. */
 const SEEN_ABOVE = 2;
-/** A view that has waited this long for its turn says so, in ms. */
-const WAITING_AFTER = 1000;
 
 /** What the shell tells a timeline on the screen. */
 export type TimelineView = {
-  /** The menu that lay over it has closed. */
+  /** The menu that lay over it has closed, or the reader has left the search field. */
   uncovered(): void;
   /** The server counts so many unseen entries in it. */
   counted(left: number): void;
@@ -226,10 +224,11 @@ export function showTimeline(folder: number | null, tag: string | null, frame: F
   /**
    * With the end of the timeline on the screen, every entry on the screen is
    * seen. A hidden page has nothing on the screen, and neither has one that
-   * lies under the open menu.
+   * lies under the open menu. The reader who is in the search field does not
+   * look at the timeline, which stands there between two words as well.
    */
   function seeEnd(): void {
-    if (document.hidden || main.closest("[inert]")) return;
+    if (document.hidden || main.closest("[inert]") || document.activeElement?.closest("#search")) return;
     if (endOnScreen() && timeline.seeEnd()) send();
   }
 
@@ -431,12 +430,10 @@ export function showTimeline(folder: number | null, tag: string | null, frame: F
   );
 
   // The view opens after the reports of the view before it.
-  const waiting = setTimeout(() => {
-    if (!signal.aborted) end.textContent = "Waiting for the server";
-  }, WAITING_AFTER);
+  const told = tellWaiting(end, signal);
   step(async () => {
     await load();
-    clearTimeout(waiting);
+    told();
   });
   return { uncovered: check, counted, relook };
 }

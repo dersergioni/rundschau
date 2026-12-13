@@ -9,6 +9,20 @@ export function element<K extends keyof HTMLElementTagNameMap>(
   return el;
 }
 
+/** A field for names, addresses and words to seek, which no keyboard and no browser may mend. */
+export function exactField(placeholder: string): HTMLInputElement {
+  const field = element("input");
+  field.placeholder = placeholder;
+  field.autocapitalize = "off";
+  field.autocomplete = "off";
+  field.spellcheck = false;
+  field.setAttribute("autocorrect", "off");
+  return field;
+}
+
+/** Whether the screen is touched. Its keyboard covers a part of the page while a field has the focus. */
+export const isTouched = () => matchMedia("(pointer: coarse)").matches;
+
 /**
  * The line under a form or a list that tells how a press has ended, "note"
  * for a failure and "told" for the rest. It is empty until then, and a
@@ -18,6 +32,17 @@ export function outcome(kind: "note" | "told"): HTMLParagraphElement {
   const line = element("p", kind);
   line.role = "status";
   return line;
+}
+
+/** A view that has waited this long says so, in ms. */
+const WAITING_AFTER = 1000;
+
+/** Tells in `line`, while it is empty, that a view waits for the server. The function that it gives back ends the waiting. */
+export function tellWaiting(line: HTMLElement, signal: AbortSignal): () => void {
+  const waiting = setTimeout(() => {
+    if (!signal.aborted && !line.hasChildNodes()) line.textContent = "Waiting for the server";
+  }, WAITING_AFTER);
+  return () => clearTimeout(waiting);
 }
 
 /** A row of a list that `redraw` draws anew, with the key by which it is known again. */

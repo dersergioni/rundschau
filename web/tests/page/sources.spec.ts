@@ -66,9 +66,10 @@ test("words, a folder and a tag narrow the list of sources", async ({ page, read
   await expect(names).toHaveText(["Photo story"]);
   await words.fill("nothing");
   await expect(count).toHaveText("0 of 4 sources");
+  await words.press("Escape");
+  await expect(count).toHaveText("4 sources");
 
   // The list stays narrowed while a source in it changes, and the row stays until the reader is done with it.
-  await words.fill("");
   await tag.selectOption("Daily");
   await names.click();
   await button(page, "Daily").click();
@@ -76,6 +77,37 @@ test("words, a folder and a tag narrow the list of sources", async ({ page, read
   await button(page, "Done").click();
   await expect(tag).toHaveValue("");
   await expect(count).toHaveText("4 sources");
+});
+
+test("the name of a folder stays in sight over its sources", async ({ reader }) => {
+  for (let n = 10; n < 40; n++) reader.source(`Source ${n}`);
+  // A Mac, an iPad, whose bar is higher for a finger, and an iPhone.
+  for (const [width, height, hasTouch] of [
+    [1130, 800, false],
+    [1180, 820, true],
+    [393, 852, true],
+  ] as const) {
+    const screen = await reader.device({ viewport: { width, height }, hasTouch });
+    await screen.goto(`${reader.url}/sources`);
+    await button(screen, "Source 30").scrollIntoViewIfNeeded();
+    await screen.evaluate(() => document.querySelector(".item:last-child")!.scrollIntoView({ block: "end" }));
+    const name = screen.getByRole("heading", { name: "Default" });
+    // It stands right under the head of the page, with no source between them.
+    const gap = () =>
+      name.evaluate((el) => {
+        const head = [...document.querySelectorAll(".top, #bar")].map((part) => part.getBoundingClientRect().bottom);
+        return el.getBoundingClientRect().top - Math.max(...head);
+      });
+    await expect.poll(gap, `${width} px`).toBe(0);
+
+    // A source that takes the focus does not lie under it.
+    await button(screen, "Source 12").focus();
+    const under = async () => {
+      const [source, over] = await Promise.all([button(screen, "Source 12").boundingBox(), name.boundingBox()]);
+      return source!.y - (over!.y + over!.height);
+    };
+    await expect.poll(under, `${width} px`).toBeGreaterThanOrEqual(0);
+  }
 });
 
 test("the Shorts of YouTube come into the timeline when the reader shows them", async ({ page, reader }) => {
@@ -237,6 +269,7 @@ test("the reader chooses among the feeds that the server finds at a site", async
   await found.getByRole("button", { name: "Add" }).click();
   await expect(found).toHaveCount(0);
   await expect(address).toHaveValue("");
+  await expect(page.locator(".found")).toHaveText(`Example ${long} added to Photo`);
 
   // An address without a feed stays, for the reader to mend it.
   feeds.pop();

@@ -5,6 +5,8 @@ const field = (page: Page) => page.getByRole("textbox", { name: "Search headline
 const found = (page: Page) => page.locator(".card .headline");
 const past = (page: Page) => page.getByRole("checkbox", { name: "Past entries" });
 const clear = (page: Page) => page.getByRole("button", { name: "Clear the search" });
+/** The line under the cards that tells how the search has gone. */
+const status = (page: Page) => page.locator("#main").getByRole("status");
 const link = (page: Page, name: RegExp) => page.locator("#menu nav").getByRole("link", { name });
 /** The headlines from the last one to the first, as the search shows them. */
 const back = (title: string, from: number, to: number) =>
@@ -33,7 +35,7 @@ test("the reader searches the timeline by typing, and it comes back as it was", 
   await expect(found(page)).toHaveText(["Photo story 2"]);
   await field(page).fill("nothing of this");
   await expect(found(page)).toHaveCount(0);
-  await expect(page.locator(".end")).toHaveText("Nothing found");
+  await expect(status(page)).toHaveText("Nothing found");
 
   await clear(page).click();
   await expect(line).toBeVisible();
@@ -90,7 +92,7 @@ test("the reader leaves the past entries out of the search", async ({ page, read
   await past(page).uncheck();
   await expect(found(page)).toHaveText(back("News", 5, 4));
   await field(page).fill("story");
-  await expect(page.locator(".end")).toHaveText("Nothing found among the unseen entries");
+  await expect(status(page)).toHaveText("Nothing found among the unseen entries");
 
   // The device keeps the choice.
   await page.reload();
@@ -105,6 +107,7 @@ test("what is found comes page by page, in the look of the timeline", async ({ p
   reader.pictures(news);
   await page.goto(`${reader.url}/?q=news`);
   await expect(found(page)).toHaveText(back("News", 60, 11));
+  await expect(status(page)).toHaveText("The newest 50");
   // "More" from the keyboard goes on from the first entry that it brings.
   await page.getByRole("button", { name: "More" }).focus();
   await page.keyboard.press("Enter");
@@ -119,30 +122,136 @@ test("what is found comes page by page, in the look of the timeline", async ({ p
   await expect(page.locator(".card.pictures").first()).toBeVisible();
 });
 
-test("an answer that comes too late gives way to the one after it", async ({ page, reader }) => {
-  reader.entries(reader.source("News"), 2);
+test("a new search gives up the one before it, and what stands under its cards", async ({ page, reader }) => {
+  reader.entries(reader.source("News"), 60, 60);
   reader.entries(reader.source("Story"), 2);
   let letGo = () => {};
   const held = new Promise<void>((done) => (letGo = done));
-  await page.route(/api\/search\?q=news/, async (route) => {
+  await page.route(/api\/search\?q=(st|story)&/, async (route) => {
+    await held;
+    await route.continue().catch(() => {});
+  });
+  const more = page.getByRole("button", { name: "More" });
+  await page.goto(`${reader.url}/?q=news`);
+  await expect(more).toBeVisible();
+
+  await field(page).fill("st");
+  await page.waitForRequest(/q=st&/);
+  // The cards stay until the answer, and the button that would go on with them does not.
+  await expect(found(page)).toHaveCount(50);
+  await expect(more).toHaveCount(0);
+  await expect(status(page)).toHaveText("Waiting for the server");
+
+  const given = page.waitForEvent("requestfailed", (request) => /q=st&/.test(request.url()));
+  await field(page).fill("story");
+  await given;
+  await page.waitForRequest(/q=story&/);
+  letGo();
+  await expect(found(page)).toHaveText(["Story 2", "Story 1"]);
+  await expect(status(page)).toHaveText("2 found");
+});
+
+test("a search waits for the reports before it", async ({ page, reader }) => {
+  reader.entries(reader.source("News"), 60);
+  let letGo = () => {};
+  const held = new Promise<void>((done) => (letGo = done));
+  await page.route("**/api/seen", async (route) => {
     await held;
     await route.continue();
   });
   await page.goto(reader.url);
+  await expect(page.locator(".card")).toHaveCount(60);
+  const report = page.waitForRequest("**/api/seen");
+  await page.locator("#main").hover();
+  await page.mouse.wheel(0, 600);
+  const passed = ((await report).postDataJSON() as { ids: number[] }).ids.length;
+
+  let asked = false;
+  page.on("request", (request) => (asked ||= request.url().includes("/api/search")));
   await field(page).fill("news");
-  await page.waitForRequest(/q=news/);
-  await field(page).fill("story");
-  await expect(found(page)).toHaveText(["Story 2", "Story 1"]);
-  const late = page.waitForResponse(/q=news/);
+  await expect(status(page)).toHaveText("Waiting for the server");
+  expect(asked).toBe(false);
   letGo();
-  await late;
-  await expect(found(page)).toHaveText(["Story 2", "Story 1"]);
+  await expect(found(page)).toHaveCount(50);
+  // The search shows the newest, and "More" the ones that have passed the top edge.
+  await page.getByRole("button", { name: "More" }).click();
+  await expect(found(page)).toHaveCount(60);
+  expect(await page.locator(".card.seen").count()).toBeGreaterThanOrEqual(passed);
+});
+
+test("a word that gives way to another one leaves the timeline under it unseen", async ({ page, reader }) => {
+  // The screen holds the whole timeline of the folder.
+  const life = reader.folder("Life");
+  reader.entries(reader.source("News", life), 7);
+  await page.goto(`${reader.url}/folder/${life}?q=news`);
+  await expect(found(page)).toHaveCount(7);
+  await field(page).press("ControlOrMeta+a");
+  await page.keyboard.press("Backspace");
+  await expect(page).toHaveURL(`${reader.url}/folder/${life}`);
+  await expect(page.locator(".end")).toHaveText("Nothing more has come");
+  await field(page).pressSequentially("news");
+  await expect(status(page)).toHaveText("7 found");
+  await expect(page.locator(".card.seen")).toHaveCount(0);
+  await clear(page).click();
+  await expect(page.locator(".end")).toHaveText("Nothing more has come");
+  expect(await reader.unseen()).toHaveLength(7);
+
+  // Out of the field the reader sees the timeline.
+  await field(page).press("Escape");
+  await expect(field(page)).not.toBeFocused();
+  await expect.poll(() => reader.unseen()).toHaveLength(0);
+});
+
+test("the way back ends a search", async ({ page, reader }) => {
+  reader.entries(reader.source("News"), 60, 30);
+  await page.goto(`${reader.url}/bookmarks`);
+  await link(page, /^All/).click();
+  await field(page).pressSequentially("news 7");
+  await expect(found(page)).toHaveText(["News 7"]);
+  await page.goBack();
+  await expect(page.locator(".mark")).toBeVisible();
+  await expect(field(page)).toHaveValue("");
+  await page.goForward();
+  await expect(found(page)).toHaveText(["News 7"]);
+
+  // The search that the reader ends leaves no step behind.
+  await clear(page).click();
+  await expect(page.locator(".mark")).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(`${reader.url}/bookmarks`);
+});
+
+test("the field has room beside a long title, and keeps its place while the reader types", async ({ reader }) => {
+  const music = reader.folder("Music making");
+  const channel = reader.source("Channel", music);
+  reader.tag(channel, "YouTube");
+  reader.entries(channel, 60, 30);
+  const address = `${reader.url}/folder/${music}?tag=YouTube`;
+
+  const mac = await reader.device({ viewport: { width: 1130, height: 800 } });
+  await mac.goto(address);
+  await expect(mac.getByRole("button", { name: "Skip to newest" })).toBeVisible();
+  const place = async () => (await field(mac).boundingBox())!.x;
+  const before = await place();
+  await field(mac).pressSequentially("c");
+  await expect(past(mac)).toBeVisible();
+  expect(await place()).toBe(before);
+  await expect(found(mac)).toHaveCount(50);
+  expect(await place()).toBe(before);
+
+  const mini = await reader.device({ viewport: { width: 744, height: 1133 }, hasTouch: true });
+  await mini.goto(address);
+  await mini.getByRole("button", { name: "Search", exact: true }).tap();
+  await field(mini).fill("channel");
+  await expect(found(mini)).toHaveCount(50);
+  expect((await field(mini).boundingBox())!.width).toBeGreaterThan(150);
+  expect(await mini.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 });
 
 test("a search that the server refuses says why", async ({ page, reader }) => {
   await page.goto(reader.url);
   await field(page).fill("a".repeat(201));
-  await expect(page.locator(".end")).toHaveText("Failed: the search is too long");
+  await expect(status(page)).toHaveText("Failed: the search is too long");
 });
 
 test("on a phone a button opens the field, and the bar keeps to one line", async ({ reader }) => {

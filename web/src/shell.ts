@@ -81,11 +81,14 @@ export function startShell(): void {
     if (route?.view !== "timeline") return;
     const sought = search.sought();
     const address = timelineAt(route.folder, route.tag, sought.words);
-    if (!found || !sought.words) return go(address);
+    if (!sought.words) return go.leaveSearch(address);
+    if (!found) return go.enterSearch(address);
     route.sought = sought.words;
-    history.replaceState(null, "", address);
+    history.replaceState(history.state, "", address);
     found.seek(sought);
   });
+  // The reader who leaves the field looks at the timeline again.
+  part("search").addEventListener("focusout", () => setTimeout(() => timeline?.uncovered()));
 
   async function reloadFolders(): Promise<void> {
     await loadFolders();
@@ -142,7 +145,7 @@ export function startShell(): void {
     const shown = route;
     const folder = folders.some((f) => f.id === shown.folder) ? shown.folder : null;
     const tag = shown.tag !== null && tags.includes(shown.tag) ? shown.tag : null;
-    if (folder !== shown.folder || tag !== shown.tag) go(timelineAt(folder, tag, shown.sought));
+    if (folder !== shown.folder || tag !== shown.tag) go.replace(timelineAt(folder, tag, shown.sought));
   }
 
   /** Shows the view. The side panel closes when the reader has gone there, and stays when the page has. */

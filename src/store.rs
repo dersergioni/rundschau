@@ -1949,6 +1949,12 @@ mod tests {
             headlines(&s.search(ME, ALL, &sought, true, None).unwrap().0),
             ["short"]
         );
+        assert!(
+            s.search(ME, ALL, &sought, false, None)
+                .unwrap()
+                .0
+                .is_empty()
+        );
 
         let rev = s.rev(ME).unwrap();
         s.show_shorts(ME, true).unwrap();

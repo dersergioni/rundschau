@@ -1,5 +1,5 @@
-import { FETCHING_WITHIN, Folder, Found, Imported, Source, Sources, ask, patch, post, put, remove } from "./api.js";
-import { button, element, listRow, outcome, redraw } from "./dom.js";
+import { FETCHING_WITHIN, Found, Imported, Source, Sources, ask, patch, post, put, remove } from "./api.js";
+import { button, element, exactField, isTouched, listRow, outcome, redraw } from "./dom.js";
 import type { Frame } from "./shell.js";
 import { when } from "./time.js";
 
@@ -12,9 +12,11 @@ const NO_FEED = "No feed found at this address. If the site links one as RSS or 
 
 const sources = (n: number) => (n === 1 ? "1 source" : `${n} sources`);
 
-/** Gives a list to choose from its options, each a value with its name. What is chosen stays so while it is there. */
-function fill(select: HTMLSelectElement, options: [value: string, name: string][]): void {
-  const chosen = select.value;
+/** An option of a list to choose from: its value and its name. */
+type Choice = [value: string, name: string];
+
+/** Gives a list its options. What is chosen stays so while it is there. */
+function fill(select: HTMLSelectElement, options: Choice[], chosen = select.value): void {
   select.replaceChildren(...options.map(([value, name]) => new Option(name, value)));
   if (options.some(([value]) => value === chosen)) select.value = chosen;
 }
@@ -48,7 +50,7 @@ export function showSources(frame: Frame): () => Promise<void> {
   const told = outcome("told");
   // Tells that the server does its work.
   const health = element("p", "health");
-  const address = element("input");
+  const address = exactField("Site or YouTube channel address");
   const into = element("select");
   const find = element("button", "main", "Find feeds");
   // The feeds found at the address, for the reader to choose from.
@@ -58,7 +60,7 @@ export function showSources(frame: Frame): () => Promise<void> {
   const added = new Set<string>();
 
   // What the list is narrowed to, and how many sources that leaves.
-  const words = element("input");
+  const words = exactField("Name, address or tag");
   const ofFolder = element("select");
   const ofTag = element("select");
   const left = element("p", "address");
@@ -95,25 +97,15 @@ export function showSources(frame: Frame): () => Promise<void> {
     return succeeded;
   }
 
-  function folderSelect(folders: Folder[], chosen: number, select = element("select")): HTMLSelectElement {
-    select.replaceChildren();
-    for (const f of folders) {
-      const option = element("option", "", f.name);
-      option.value = String(f.id);
-      option.selected = f.id === chosen;
-      select.append(option);
-    }
-    return select;
-  }
+  const folderChoices = () => listed.folders.map((f): Choice => [String(f.id), f.name]);
+  const allTags = () =>
+    [...new Set(listed.sources.flatMap((s) => s.tags))].sort((one, other) => one.localeCompare(other));
 
   function addForm(): HTMLFormElement {
     const form = element("form", "add");
     // A site is named without "https://" as well.
     address.inputMode = "url";
-    address.autocapitalize = "off";
-    address.spellcheck = false;
     address.required = true;
-    address.placeholder = "Site or YouTube channel address";
     into.setAttribute("aria-label", "Folder of the new source");
     form.append(address, into, find);
     form.onsubmit = async (e) => {
@@ -141,15 +133,21 @@ export function showSources(frame: Frame): () => Promise<void> {
   function siftForm(): HTMLFormElement {
     const form = element("form", "add");
     form.role = "search";
-    words.autocapitalize = "off";
-    words.spellcheck = false;
-    words.placeholder = "Name, address or tag";
+    words.enterKeyHint = "search";
     words.setAttribute("aria-label", "Words of a source");
     ofFolder.setAttribute("aria-label", "Sources of the folder");
     ofTag.setAttribute("aria-label", "Sources with the tag");
     left.role = "status";
     words.oninput = ofFolder.onchange = ofTag.onchange = drawList;
-    form.onsubmit = (e) => e.preventDefault();
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      if (isTouched()) words.blur();
+    };
+    words.onkeydown = (e) => {
+      if (e.key !== "Escape") return;
+      words.value = "";
+      drawList();
+    };
     form.append(words, ofFolder, ofTag);
     return form;
   }
@@ -225,7 +223,12 @@ export function showSources(frame: Frame): () => Promise<void> {
         if (await act(post("/api/sources", source, FETCHING_WITHIN))) {
           added.add(f.feed_url);
           // With every feed of the site added, the reader is done with it.
-          if (feeds.every((feed) => added.has(feed.feed_url))) return close();
+          if (feeds.every((feed) => added.has(feed.feed_url))) {
+            close();
+            // The list below may be narrowed, and is long in any case.
+            found.append(element("p", "told", `${f.title} added to ${into.selectedOptions[0].text}`));
+            return;
+          }
         }
         drawFound();
       },
@@ -290,8 +293,7 @@ export function showSources(frame: Frame): () => Promise<void> {
 
     tellTags = () => {
       const carried = stored(s).tags;
-      const all = [...new Set(listed.sources.flatMap((other) => other.tags))];
-      const toggles = all.sort((a, b) => a.localeCompare(b)).map(toggleOf);
+      const toggles = allTags().map(toggleOf);
       for (const toggle of toggles) toggle.setAttribute("aria-pressed", String(carried.includes(toggle.textContent)));
       // A switch comes with a new tag and goes with the last source that carries it.
       if (toggles.length === switches.children.length && toggles.every((t) => switches.contains(t))) return;
@@ -340,7 +342,8 @@ export function showSources(frame: Frame): () => Promise<void> {
       if (!(await act(patch(`/api/sources/${s.id}`, { title: title.value }), pickedNote)))
         title.value = stored(s).title;
     };
-    const move = folderSelect(listed.folders, s.folder_id);
+    const move = element("select");
+    fill(move, folderChoices(), String(s.folder_id));
     move.setAttribute("aria-label", "Folder of the source");
     move.onchange = async () => {
       const change = patch(`/api/sources/${s.id}`, { folder_id: Number(move.value) });
@@ -394,11 +397,10 @@ export function showSources(frame: Frame): () => Promise<void> {
     health.textContent = `Last round of fetching: ${at(fetched_at)}. Last backup: ${at(backup_at)}.`;
     // The folder chosen for a new source stays chosen while it is there.
     const kept = folders.find((f) => String(f.id) === into.value) ?? folders.find((f) => f.is_default)!;
-    folderSelect(folders, kept.id, into);
-    fill(ofFolder, [["", "All folders"], ...folders.map((f): [string, string] => [String(f.id), f.name])]);
-    const tags = [...new Set(listed.sources.flatMap((s) => s.tags))].sort((a, b) => a.localeCompare(b));
+    fill(into, folderChoices(), String(kept.id));
+    fill(ofFolder, [["", "All folders"], ...folderChoices()]);
     // A tag has a sign before it: its name may be that of another value.
-    fill(ofTag, [["", "All tags"], ["none", "No tag"], ...tags.map((tag): [string, string] => [`=${tag}`, tag])]);
+    fill(ofTag, [["", "All tags"], ["none", "No tag"], ...allTags().map((tag): Choice => [`=${tag}`, tag])]);
   }
 
   function drawList(): void {

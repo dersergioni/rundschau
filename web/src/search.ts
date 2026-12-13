@@ -1,4 +1,4 @@
-import { element } from "./dom.js";
+import { element, exactField, isTouched } from "./dom.js";
 
 /** The search begins when the reader has paused for this long, in ms. */
 const PAUSE = 200;
@@ -32,11 +32,8 @@ function iconButton(name: string, sign: string): HTMLButtonElement {
 export function startSearch(form: HTMLFormElement, changed: () => void): SearchField {
   const open = iconButton("Search", LENS);
   open.classList.add("open");
-  const field = element("input");
-  field.autocapitalize = "off";
-  field.autocomplete = "off";
+  const field = exactField("Search headlines");
   field.enterKeyHint = "search";
-  field.placeholder = "Search headlines";
   field.setAttribute("aria-label", "Search headlines");
   const clear = iconButton("Clear the search", CROSS);
   const past = element("input");
@@ -53,8 +50,6 @@ export function startSearch(form: HTMLFormElement, changed: () => void): SearchF
   let told = "";
 
   const words = () => field.value.trim();
-  // The keyboard of a touch screen leaves its room to the entries when the field is done with.
-  const touched = () => matchMedia("(pointer: coarse)").matches;
 
   function draw(): void {
     const on = words() !== "";
@@ -80,18 +75,20 @@ export function startSearch(form: HTMLFormElement, changed: () => void): SearchF
   field.oninput = () => {
     draw();
     clearTimeout(pause);
-    pause = setTimeout(tell, words() ? PAUSE : 0);
+    pause = setTimeout(tell, PAUSE);
   };
   form.onsubmit = (e) => {
     e.preventDefault();
     tell();
-    if (touched()) field.blur();
+    if (isTouched()) field.blur();
   };
   clear.onclick = () => {
     field.value = "";
-    tell();
-    if (touched()) draw();
+    // On a touch screen the timeline gets the room of the keyboard back, elsewhere the next word can be typed.
+    if (isTouched()) field.blur();
     else field.focus();
+    draw();
+    tell();
   };
   field.onkeydown = (e) => {
     if (e.key !== "Escape") return;
