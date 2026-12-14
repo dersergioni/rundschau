@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags};
 
-use crate::{App, now};
+use crate::{App, now, store};
 
 /// Seconds between two copies.
 const EVERY: i64 = 24 * 60 * 60;
@@ -78,10 +78,7 @@ impl Backups {
         if !self.database.exists() {
             return Ok(None);
         }
-        let version: u32 = self
-            .read()?
-            .query_row("PRAGMA user_version", [], |r| r.get(0))
-            .map_err(|e| e.to_string())?;
+        let version = store::schema_of(&self.read()?).map_err(|e| e.to_string())?;
         if version == 0 || version >= schema {
             return Ok(None);
         }

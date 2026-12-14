@@ -63,6 +63,7 @@ For the address of a site the finder takes the feeds that the site's page declar
 - On a machine of the internet the readers open it at a public address, over HTTPS, and sign in there. A web server in front of it, such as nginx, takes the HTTPS connections and hands the requests on with the name that the browser asked for. The server itself listens on that machine only, knows its public address, and tells a device to show the token of its session over HTTPS only.
 - The program names its version and the commit that it is built from, which `build.rs` takes from git: on the page, at its start in the line that gives its address, and with `rundschau version`. A plus after the commit marks a build whose tracked files differ from it.
 - A server whose owner has no password prints, when it starts, a link at which the owner chooses a name and a password. The command `rundschau link NAME`, run while the server is stopped, prints such a link for a reader who has come: the way back in for an owner who has forgotten the password.
+- A second server can run on the same database, so that a version is tried beside the running one, at an address of its own. It only answers the page. The feeds, the copies and the clearing of old pictures stay with the first server, and it starts only when the schema is the one of its version.
 
 ## Backups
 

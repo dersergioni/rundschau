@@ -57,6 +57,10 @@ async fn main() {
     let address = env::var("RUNDSCHAU_ADDRESS").ok().map(|text| {
         address::Address::parse(&text).unwrap_or_else(|e| fail(&format!("RUNDSCHAU_ADDRESS: {e}")))
     });
+    // A second server, such as one that tries the next version, leaves the
+    // file as it is, and the work that nobody asks for to the server that
+    // keeps it.
+    let second = env::var_os("RUNDSCHAU_SECOND").is_some();
     let mut words = env::args().skip(1);
     let relinked = match (words.next().as_deref(), words.next()) {
         (None, _) => None,
@@ -80,16 +84,20 @@ async fn main() {
     // The links that the server prints lead to it from where the readers are.
     let site = address.as_ref().map_or(local.clone(), |a| a.origin.clone());
     let backups = backup::Backups::new(&db, format!("{db}.backups"));
-    match backups.before_update(store::SCHEMA, now()) {
-        Ok(Some(copy)) => println!(
-            "rundschau: {db} copied to {} before its schema changes",
-            copy.display()
-        ),
-        Ok(None) => {}
-        Err(e) => fail(&format!("cannot copy {db} before its schema changes: {e}")),
-    }
-    let mut store =
-        store::Store::open(&db).unwrap_or_else(|e| fail(&format!("cannot open {db}: {e}")));
+    let opened = if second {
+        store::Store::open_beside(&db)
+    } else {
+        match backups.before_update(store::SCHEMA, now()) {
+            Ok(Some(copy)) => println!(
+                "rundschau: {db} copied to {} before its schema changes",
+                copy.display()
+            ),
+            Ok(None) => {}
+            Err(e) => fail(&format!("cannot copy {db} before its schema changes: {e}")),
+        }
+        store::Store::open(&db)
+    };
+    let mut store = opened.unwrap_or_else(|e| fail(&format!("cannot open {db}: {e}")));
 
     // With the address taken, the server is not running and the file has one writer.
     if let Some(name) = relinked {
@@ -117,9 +125,15 @@ async fn main() {
         password_tries: sign_in::Tries::default(),
         address,
     });
-    let fetcher = tokio::spawn(fetch::run(app.clone()));
-    let backups = tokio::spawn(backup::run(app.clone()));
-    let pictures_cleared = tokio::spawn(picture::run(app.clone()));
+    let work = if second {
+        Vec::new()
+    } else {
+        vec![
+            tokio::spawn(fetch::run(app.clone())),
+            tokio::spawn(backup::run(app.clone())),
+            tokio::spawn(picture::run(app.clone())),
+        ]
+    };
     println!("rundschau {BUILD}: {local}, database {db}, pictures in {pictures}");
 
     // The server stops when it is asked to, and when the store has failed.
@@ -139,9 +153,9 @@ async fn main() {
     };
 
     // The store finishes the job it has and closes the file.
-    fetcher.abort();
-    backups.abort();
-    pictures_cleared.abort();
+    for job in work {
+        job.abort();
+    }
     store.close();
     if !store.ended().await {
         fail("the store has failed");

@@ -6,7 +6,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::mpsc;
 use std::{fmt, thread};
 
-use rusqlite::{Connection, ErrorCode, OptionalExtension, Transaction, params};
+use rusqlite::{
+    Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
+};
 use serde::Serialize;
 use tokio::sync::{oneshot, watch};
 
@@ -64,6 +66,8 @@ pub enum Error {
     NameNeeded,
     /// The file has seen migrations that this program does not know.
     NewerFile,
+    /// The file that another server keeps has the schema of another version.
+    OtherSchema,
     /// A migration left rows that point at nothing.
     BrokenMigration(u32),
     /// The thread of the store did not answer.
@@ -90,6 +94,7 @@ impl fmt::Display for Error {
             Error::Owner => write!(f, "the owner stays"),
             Error::NameNeeded => write!(f, "a name is needed"),
             Error::NewerFile => write!(f, "the file was written by a later rundschau"),
+            Error::OtherSchema => write!(f, "this version needs another schema of the database"),
             Error::BrokenMigration(n) => write!(f, "migration {n} left rows that point at nothing"),
             Error::Stopped => write!(f, "the store did not answer"),
             Error::Db(e) => write!(f, "{e}"),
@@ -279,7 +284,27 @@ impl Store {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         migrate(&mut conn)?;
         index_headlines(&mut conn)?;
+        Store::on(conn)
+    }
+
+    /// Opens the file that another server keeps. Its schema stays as it is,
+    /// so it has to be the one of this program.
+    pub fn open_beside(path: &str) -> Result<Store> {
+        let conn = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        if schema_of(&conn)? != SCHEMA {
+            return Err(Error::OtherSchema);
+        }
+        Store::on(conn)
+    }
+
+    fn on(mut conn: Connection) -> Result<Store> {
         conn.pragma_update(None, "foreign_keys", true)?;
+        // A transaction takes the file for writing at its start. One that
+        // began with reading would fail when another server has written since.
+        conn.set_transaction_behavior(TransactionBehavior::Immediate);
         Ok(Store { conn })
     }
 
@@ -1407,11 +1432,16 @@ fn index_headlines(conn: &mut Connection) -> Result<()> {
     Ok(())
 }
 
+/// The version of the schema that the file has, 0 for an empty one.
+pub fn schema_of(conn: &Connection) -> rusqlite::Result<u32> {
+    conn.query_row("PRAGMA user_version", [], |r| r.get(0))
+}
+
 /// Runs the migrations that the file has not seen. Foreign keys are checked
 /// after each one and not during it: a migration that rebuilds a table drops
 /// the old one first.
 fn migrate(conn: &mut Connection) -> Result<()> {
-    let done: u32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    let done = schema_of(conn)?;
     if done > SCHEMA {
         return Err(Error::NewerFile);
     }
@@ -2276,6 +2306,54 @@ mod tests {
                 .unwrap();
         }
         assert!(matches!(Store::open(path), Err(Error::NewerFile)));
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{path}{suffix}"));
+        }
+    }
+
+    #[test]
+    fn a_second_server_shares_the_file_and_leaves_its_schema() {
+        let path = std::env::temp_dir().join(format!("rundschau-beside-{}.db", std::process::id()));
+        let path = path.to_str().unwrap();
+        assert!(Store::open_beside(path).is_err(), "there is no file yet");
+        let mut first = Store::open(path).unwrap();
+        let mut second = Store::open_beside(path).unwrap();
+        first.add_folder(ME, "Photo").unwrap();
+        second.add_folder(ME, "Music").unwrap();
+        for store in [&first, &second] {
+            let names: Vec<String> = store
+                .folders(ME)
+                .unwrap()
+                .into_iter()
+                .map(|f| f.name)
+                .collect();
+            assert_eq!(names, ["Default", "Photo", "Music"]);
+        }
+
+        // Both change the file at once, and each change reads before it writes.
+        thread::scope(|both| {
+            for (store, name) in [(&mut first, "One"), (&mut second, "Two")] {
+                both.spawn(move || {
+                    for _ in 0..200 {
+                        store.add_folder(ME, name).unwrap();
+                        let folders = store.folders(ME).unwrap();
+                        let added = folders.iter().find(|f| f.name == name).unwrap();
+                        store.remove_folder(ME, added.id).unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(first.rev(ME).unwrap(), 400);
+
+        for other in [SCHEMA - 1, SCHEMA + 1] {
+            first
+                .conn
+                .pragma_update(None, "user_version", other)
+                .unwrap();
+            assert!(matches!(Store::open_beside(path), Err(Error::OtherSchema)));
+            assert_eq!(schema_of(&first.conn).unwrap(), other);
+        }
+        drop((first, second));
         for suffix in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{path}{suffix}"));
         }

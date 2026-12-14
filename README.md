@@ -36,12 +36,13 @@ The page is then at `http://localhost:4780`. Other devices of the home network o
 
 At its first start the server prints a link at which the owner chooses a name and a password. The owner invites the other readers on the account page. An invitation link begins with the address at which the owner has the page open, so for a reader on another device the owner opens the page at an address that device reaches. An owner who has forgotten the password stops the server and runs `rundschau link NAME` with the same `RUNDSCHAU_DB` and `RUNDSCHAU_ADDRESS`, which prints a link for a new one. `rundschau version` prints the version and the commit that the program is built from, with a `+` after a commit whose tracked files had changes; the side panel of the page shows the same.
 
-Four environment variables change the defaults:
+Five environment variables change the defaults:
 
 - `RUNDSCHAU_DB`: the path of the database file, `rundschau.db` in the current folder by default.
 - `RUNDSCHAU_LISTEN`: the address to listen on, `0.0.0.0:4780` by default.
 - `RUNDSCHAU_PICTURES`: the folder of the pictures, the path of the database with `.pictures` after it by default.
 - `RUNDSCHAU_ADDRESS`: the public address of the server, such as `https://reader.example`, none by default. With it the server also answers requests that name it so, and prints its links with that address. With an `https` address a device shows the token of its session over HTTPS only.
+- `RUNDSCHAU_SECOND`: with any value, the server is a second one on the database of another, for example to try a version before it takes the place of the running one. It shows the page and takes what the readers do there. The feeds, the copies and the clearing of old pictures stay with the first server. It does not change the schema of the database, and does not start when its version needs another one.
 
 Once a day, and before a new version changes the schema of the database, the server copies the database into the folder beside it whose name ends in `.backups`, and keeps the last seven copies. To bring a copy back, stop the server, delete the files beside the database whose names end in `-wal` and `-shm` if they are there, and copy the copy over the database.
 

@@ -219,7 +219,7 @@ impl From<store::Error> for Error {
                 bad(e.to_string())
             }
             // What went wrong inside is for the log and not for the page.
-            NewerFile | BrokenMigration(_) | Stopped | Db(_) => {
+            NewerFile | OtherSchema | BrokenMigration(_) | Stopped | Db(_) => {
                 eprintln!("api: {e}");
                 Error(
                     StatusCode::INTERNAL_SERVER_ERROR,
