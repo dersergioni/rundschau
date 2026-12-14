@@ -29,7 +29,8 @@ jobs:
       - run: npm test --prefix web
 
   # A tag such as v0.1.0 makes a release with the server for Linux on x86-64.
-  # Built on Ubuntu 24.04, it runs on that and on later versions.
+  # Built on Ubuntu 24.04, it runs on that and on later versions. A tag such as
+  # v0.4.0-beta.1 makes a release for trial, which is not offered as the latest.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: check
@@ -46,6 +47,7 @@ jobs:
       - run: npm ci --prefix web
       - run: cargo build --release --locked
       - run: cp target/release/rundschau rundschau-x86_64-linux
-      - run: gh release create "$GITHUB_REF_NAME" rundschau-x86_64-linux --title "$GITHUB_REF_NAME" --generate-notes
+      - run: gh release create "$GITHUB_REF_NAME" rundschau-x86_64-linux --title "$GITHUB_REF_NAME" --generate-notes $TRIAL
         env:
           GH_TOKEN: ${{ github.token }}
+          TRIAL: ${{ contains(github.ref_name, '-') && '--prerelease' || '' }}
