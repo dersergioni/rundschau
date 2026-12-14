@@ -5,8 +5,8 @@ A minimalist feed reader you host yourself: one binary, one SQLite file, reading
 rundschau, German for a review of the news, shows the entries of your RSS and Atom feeds as one timeline. You read it forward from the place where you stopped, and what you scroll past counts as seen.
 
 - Feeds found by the address of a site or a YouTube channel, each with how often it posts.
-- Folders and tags, each with the number of its unseen entries.
-- A search in the headlines of any timeline as you type, which finds the other forms of a word in English, German and Russian.
+- Folders and tags, each with the number of its unseen entries. A folder unfolds into its sources, and each source has a timeline of its own.
+- A search as you type, which finds sources by their names and headlines by their words, in any form of the word in English, German and Russian.
 - Bookmarks.
 - A compact list or tiles with pictures, a light and a dark theme, on a computer, a tablet and a phone.
 - Accounts for the few people you invite, each with their own sources.
@@ -17,7 +17,7 @@ What it is meant to do is in `docs/01 Functions.md`, how it is built in `docs/02
 
 ## Download
 
-Each version on the [Releases page](https://github.com/dersergioni/rundschau/releases) has the server for Linux on x86-64, built on Ubuntu 24.04: one file with the page inside, which runs after `chmod +x`. On other systems the server is built from the code.
+Each version on the [Releases page](https://github.com/dersergioni/rundschau/releases) has the server for Linux on x86-64, built on Ubuntu 24.04: one file with the page inside, which runs after `chmod +x`. On other systems the server is built from the code. A version with `-beta` in its name is for trial.
 
 ## Build and run
 
@@ -60,7 +60,7 @@ Stop the server, put the file of the new version in the place of the old one, an
 
 ## Tests
 
-The server has its tests in Rust. The page has two kinds, both run by Playwright: the rules of the timeline and of the addresses, which need no browser, and the page itself against a server of its own in Chromium, Firefox and WebKit.
+The server has its tests in Rust. The page has two kinds, both run by Playwright: the rules of the timeline, the addresses and the names, which need no browser, and the page itself against a server of its own in Chromium, Firefox and WebKit.
 
 ```sh
 cargo test
@@ -86,7 +86,7 @@ npm test --prefix web
 - `src/api.rs`, `src/api/account.rs`: the HTTP interface and the files of the page, and the part of the interface for the sign-in, the account and the readers.
 - `migrations/`: the schema and its later changes, as numbered steps that run when the server starts.
 - `vendor/feed-rs`: feed-rs 3.1.0 with the changes to its code that `vendor/feed-rs.patch` shows, without the files that its tests read.
-- `web/src`: the page. `shell.ts` draws what every view shares, `folders.ts` the column of folders, `tags.ts` the tags under it, `unseen.ts` the numbers of unseen entries beside both, `panel.ts` hides the side panel, `router.ts` gives each view its address, `door.ts` shows the sign-in and the page of an invitation, `account.ts` the account, `sources.ts` the sources, `bookmarks.ts` the bookmarks, `search.ts` the field that searches a timeline, `found.ts` what it finds, `card.ts` the row of an entry, `looks.ts` the looks of the timelines, `timeline/model.ts` holds the rules of a timeline and `timeline/view.ts` shows it. `api.ts` makes the calls to the server, and `turn.ts` keeps those about the marks of entries in order.
+- `web/src`: the page. `shell.ts` draws what every view shares, `folders.ts` the column of folders, `tags.ts` the tags under it, `unseen.ts` the numbers of unseen entries beside both, `panel.ts` hides the side panel, `router.ts` gives each view its address, `door.ts` shows the sign-in and the page of an invitation, `account.ts` the account, `sources.ts` the sources, `bookmarks.ts` the bookmarks, `search.ts` the field that searches a timeline, `found.ts` what it finds, `names.ts` finds sources by their names, `card.ts` the row of an entry, `looks.ts` the looks of the timelines, `timeline/model.ts` holds the rules of a timeline and `timeline/view.ts` shows it. `api.ts` makes the calls to the server, and `turn.ts` keeps those about the marks of entries in order.
 - `web/static`: the files of the page that are served as they are. The typeface is JetBrains Mono, cut down to Latin and Cyrillic letters. Browsers keep its files for a year, so a new cut takes new file names.
 - `web/tests`: the tests of the page.
 
