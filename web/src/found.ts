@@ -1,11 +1,16 @@
-import { Card, FoundCards, ask } from "./api.js";
+import { Card, FoundCards, Panel, ask } from "./api.js";
 import { cardFocus, cardRow } from "./card.js";
 import { button, element, tellWaiting } from "./dom.js";
 import { lookOf } from "./looks.js";
-import { Scope, kept, queryOf } from "./router.js";
+import { named, sourcesIn } from "./names.js";
+import { Scope, kept, queryOf, sourceAt } from "./router.js";
 import type { Sought } from "./search.js";
 import type { Frame } from "./shell.js";
 import { inTurn } from "./turn.js";
+import { timelineLink } from "./unseen.js";
+
+/** So many sources are shown at most, so that the headlines stay in sight. */
+const SOURCES = 5;
 
 /** What the shell tells the search on the screen. */
 export type FoundView = {
@@ -18,10 +23,13 @@ export type FoundView = {
 /**
  * Shows what a search finds in a timeline, in the place of the timeline: the
  * entries whose headlines have every word of it, in any of its forms, the
- * newest first. Nothing here marks an entry as seen.
+ * newest first. The sources with such a name stand above them. Nothing here
+ * marks an entry as seen.
  */
 export function showFound(scope: Scope, frame: Frame): FoundView {
   const { main } = frame;
+  const places = element("nav", "places");
+  places.ariaLabel = "Sources found";
   const list = element("ol", "cards");
   // Tells how much is found, and stands apart from the button, which is no news for a screen reader.
   const end = element("p", "end");
@@ -29,7 +37,7 @@ export function showFound(scope: Scope, frame: Frame): FoundView {
   const onward = element("p", "end");
   onward.append(button("More", () => load(true)));
   onward.hidden = true;
-  main.replaceChildren(list, end, onward);
+  main.replaceChildren(places, list, end, onward);
   let look = lookOf(scope);
   list.classList.toggle("tiles", look === "pictures");
 
@@ -67,14 +75,29 @@ export function showFound(scope: Scope, frame: Frame): FoundView {
         query.set("id", String(after.id));
       }
       try {
-        const found = await ask<FoundCards>(`/api/search?${query}`, signal);
-        if (!signal.aborted) show(found, following);
+        const [found, sources] = await Promise.all([ask<FoundCards>(`/api/search?${query}`, signal), frame.sources()]);
+        if (signal.aborted) return;
+        if (!following) showSources(named(sought.words, sourcesIn(scope, sources)));
+        show(found, following);
       } catch (e) {
         // The server has refused the search, unless it has been given up.
         if (!signal.aborted) end.textContent = `Failed: ${(e as Error).message}`;
       }
       told();
     });
+  }
+
+  function showSources(sources: Panel["sources"]): void {
+    const links = sources.slice(0, SOURCES).map((s) => {
+      const a = timelineLink(s.title, { source: String(s.id) });
+      a.href = sourceAt(s.id, scope.tag);
+      return a;
+    });
+    const more = sources.length - links.length;
+    places.replaceChildren(
+      ...(links.length > 0 ? [element("h2", "", "Sources"), ...links] : []),
+      ...(more > 0 ? [element("p", "", `and ${more} more`)] : []),
+    );
   }
 
   function show(found: FoundCards, following: boolean): void {
@@ -91,7 +114,10 @@ export function showFound(scope: Scope, frame: Frame): FoundView {
     onward.hidden = !found.more;
     if (found.more) end.textContent = `The newest ${shown.length}`;
     else if (shown.length > 0) end.textContent = `${shown.length} found`;
-    else end.textContent = sought.past ? "Nothing found" : "Nothing found among the unseen entries";
+    else {
+      const nothing = places.hasChildNodes() ? "No headlines found" : "Nothing found";
+      end.textContent = sought.past ? nothing : `${nothing} among the unseen entries`;
+    }
     if (!following) window.scrollTo(0, top);
     top = 0;
   }

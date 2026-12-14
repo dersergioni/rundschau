@@ -1,5 +1,6 @@
 import { Folder, Panel, patch, post, put, remove } from "./api.js";
 import { button as plainButton, element, groupName, outcome } from "./dom.js";
+import { sourcesIn } from "./names.js";
 import { ALL, sourceAt, timelineAt } from "./router.js";
 import { timelineLink } from "./unseen.js";
 
@@ -94,7 +95,7 @@ export function startFolders(panel: HTMLElement, changed: () => Promise<void>): 
   function branch(f: Folder): HTMLElement[] {
     const row = element("div", "folder");
     row.append(link(f.id, f.name));
-    const own = sources.filter((s) => s.folder_id === f.id && (tag === null || s.tags.includes(tag)));
+    const own = sourcesIn({ ...ALL, folder: f.id, tag }, sources);
     if (own.length === 0) return [row];
 
     const leaves = element("div", "leaves");

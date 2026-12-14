@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./reader.js";
 
-const field = (page: Page) => page.getByRole("textbox", { name: "Search headlines" });
+const field = (page: Page) => page.getByRole("textbox", { name: "Headline or source" });
 const found = (page: Page) => page.locator(".card .headline");
 const past = (page: Page) => page.getByRole("checkbox", { name: "Past entries" });
 const clear = (page: Page) => page.getByRole("button", { name: "Clear the search" });
@@ -92,7 +92,7 @@ test("the reader leaves the past entries out of the search", async ({ page, read
   await past(page).uncheck();
   await expect(found(page)).toHaveText(back("News", 5, 4));
   await field(page).fill("story");
-  await expect(status(page)).toHaveText("Nothing found among the unseen entries");
+  await expect(status(page)).toHaveText("No headlines found among the unseen entries");
 
   // The device keeps the choice.
   await page.reload();
@@ -342,4 +342,51 @@ test("on a phone a button opens the field, and the bar keeps to one line", async
   await open.tap();
   await field(phone).blur();
   await expect(open).toBeVisible();
+});
+
+test("a search finds sources by their names, and leads to their timelines", async ({ page, reader }) => {
+  const [world, photo] = [reader.folder("World"), reader.folder("Photo")];
+  const bbc = reader.source("BBC News", world);
+  reader.entries(bbc, 3);
+  reader.entries(reader.source("Lens news", photo), 2);
+  reader.source("Quiet blog", world);
+  for (let n = 1; n <= 7; n++) reader.source(`Magazine ${n}`, photo);
+  const places = page.getByRole("navigation", { name: "Sources found" });
+  const names = places.locator(".view");
+
+  // The page opens with a search: a timeline that the screen holds would mark the entries as seen.
+  await page.goto(`${reader.url}/?q=b`);
+  await expect(names).toHaveText(["BBC News", "Quiet blog"]);
+  await field(page).fill("new");
+  await expect(names).toHaveText(["BBC News", "Lens news"]);
+  await expect(places.locator(".count")).toHaveText(["3", "2"]);
+  await expect(found(page)).toHaveCount(5);
+  // The headlines go with the folder, and so do the sources.
+  await link(page, /^World/).click();
+  await expect(names).toHaveText(["BBC News"]);
+  await expect(found(page)).toHaveCount(3);
+
+  await field(page).fill("quiet");
+  await expect(names).toHaveText(["Quiet blog"]);
+  await expect(status(page)).toHaveText("No headlines found");
+  await field(page).fill("nothing");
+  await expect(status(page)).toHaveText("Nothing found");
+  await expect(places).toBeHidden();
+
+  await link(page, /^All/).click();
+  await field(page).fill("magazine");
+  await expect(names).toHaveText([1, 2, 3, 4, 5].map((n) => `Magazine ${n}`));
+  await expect(places).toContainText("and 2 more");
+
+  await field(page).fill("bbc");
+  await expect(names).toHaveText(["BBC News"]);
+  await places.getByRole("link", { name: "BBC News, 3 unseen" }).click();
+  await expect(page).toHaveURL(`${reader.url}/source/${bbc}`);
+  await expect(page.locator("#title")).toHaveText("BBC News");
+  await expect(field(page)).toHaveValue("");
+  await page.goBack();
+  await expect(names).toHaveText(["BBC News"]);
+  // The address of a search opens with its sources as well.
+  await page.reload();
+  await expect(names).toHaveText(["BBC News"]);
 });

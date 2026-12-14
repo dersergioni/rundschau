@@ -7,7 +7,7 @@ const LOOK_EVERY = 15_000;
 
 let unseen: Unseen = { all: 0, folders: {}, tags: {}, sources: {} };
 
-/** A link of the side panel to a timeline, with the number of the unseen entries that wait there. The common timeline is the folder without an id. */
+/** A link to a timeline, with the number of the unseen entries that wait there. The common timeline is the folder without an id. */
 export function timelineLink(
   name: string,
   to: { folder: string } | { source: string } | { tag: string },
@@ -37,12 +37,12 @@ function waitingIn({ folder, tag, source }: Scope): number {
 }
 
 /**
- * Keeps the numbers of the links in `panel` right for the timeline that
+ * Keeps the numbers of the links in `page` right for the timeline that
  * `shown` names, and tells `counted` the number of that timeline. The
  * function that it gives counts anew at once. The links stay in their place,
  * so that a press on one is not lost.
  */
-export function startUnseen(panel: HTMLElement, shown: () => Scope, counted: (left: number) => void): () => void {
+export function startUnseen(page: HTMLElement, shown: () => Scope, counted: (left: number) => void): () => void {
   let counting = false;
   let again = false;
 
@@ -57,7 +57,7 @@ export function startUnseen(panel: HTMLElement, shown: () => Scope, counted: (le
       // The reader has gone to another timeline meanwhile, or is signed out.
       if (now === null || queryOf(shown()) !== query) continue;
       unseen = now;
-      for (const a of panel.querySelectorAll<HTMLAnchorElement>("a:has(.count)")) tell(a);
+      for (const a of page.querySelectorAll<HTMLAnchorElement>("a:has(.count)")) tell(a);
       counted(waitingIn(shown()));
     }
     counting = false;

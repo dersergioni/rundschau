@@ -27,6 +27,8 @@ export type Frame = {
   isWatched(): boolean;
   /** Loads the folders and the tags again after the view has changed them, and lets the view take the folders in. */
   reloadFolders(): Promise<void>;
+  /** The sources of the reader, once the server has told them. */
+  sources(): Promise<Panel["sources"]>;
   /** Counts the unseen entries anew after the view has marked some or given some back. */
   recount(): void;
 };
@@ -40,6 +42,9 @@ export function startShell(): void {
   startTheme(part("theme") as HTMLButtonElement);
 
   let { folders, sources, tags }: Panel = { folders: [], sources: [], tags: [] };
+  // Settled when the server has told them for the first time.
+  let tell = () => {};
+  const told = new Promise<void>((done) => (tell = done));
   // Aborted when the folders are asked for again.
   let asking = new AbortController();
   let route: Route | null = null;
@@ -97,7 +102,7 @@ export function startShell(): void {
   }
 
   const recount = startUnseen(
-    side,
+    document.body,
     () => (route?.view === "timeline" ? route : ALL),
     (left) => timeline?.counted(left),
   );
@@ -137,6 +142,7 @@ export function startShell(): void {
       // A later call asks on.
       return;
     }
+    tell();
     keepLooksOf(folders.map((f) => f.id));
     draw();
     // A folder or a source that is gone gives its place to the common
@@ -170,7 +176,8 @@ export function startShell(): void {
     search.show(shown && shown.sought);
 
     const edge = () => bar.getBoundingClientRect().bottom;
-    const frame: Frame = { main, tools, signal: view.signal, edge, isWatched, reloadFolders, recount };
+    const theirs = () => told.then(() => sources);
+    const frame: Frame = { main, tools, signal: view.signal, edge, isWatched, reloadFolders, sources: theirs, recount };
     if (to === null) main.append(element("p", "end", "No such page"));
     else if (to.view === "sources") foldersChanged = showSources(frame);
     else if (to.view === "bookmarks") showBookmarks(frame);

@@ -35,9 +35,9 @@ function iconButton(name: string, sign: string): HTMLButtonElement {
 export function startSearch(form: HTMLFormElement, changed: () => void, left: () => void): SearchField {
   const open = iconButton("Search", LENS);
   open.classList.add("open");
-  const field = exactField("Search headlines");
+  const field = exactField("Headline or source");
   field.enterKeyHint = "search";
-  field.setAttribute("aria-label", "Search headlines");
+  field.setAttribute("aria-label", "Headline or source");
   const clear = iconButton("Clear the search", CROSS);
   clear.classList.add("clear");
   const past = element("input");
