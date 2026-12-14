@@ -26,7 +26,11 @@ export type Card = {
 export type Folder = { id: number; name: string; is_default: boolean };
 
 /** What the side panel leads to. The sources and the tags are in the order of their names. */
-export type Panel = { folders: Folder[]; sources: { id: number; title: string; folder_id: number }[]; tags: string[] };
+export type Panel = {
+  folders: Folder[];
+  sources: { id: number; title: string; folder_id: number; tags: string[] }[];
+  tags: string[];
+};
 
 export type Source = {
   id: number;

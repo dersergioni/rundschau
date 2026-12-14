@@ -93,7 +93,7 @@ export function showTimeline({ folder, tag, source }: Scope, frame: Frame): Time
   }
 
   function row(card: Card): HTMLElement {
-    const el = cardRow(card, look);
+    const el = cardRow(card, look, tag);
     el.classList.toggle("seen", !card.unseen);
     return el;
   }

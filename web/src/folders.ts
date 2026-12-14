@@ -90,11 +90,11 @@ export function startFolders(panel: HTMLElement, changed: () => Promise<void>): 
     return a;
   }
 
-  /** The link to a folder, and under it the links to its sources while it is unfolded. */
+  /** The link to a folder, and under it the links to its sources while it is unfolded: those that the tag leaves. */
   function branch(f: Folder): HTMLElement[] {
     const row = element("div", "folder");
     row.append(link(f.id, f.name));
-    const own = sources.filter((s) => s.folder_id === f.id);
+    const own = sources.filter((s) => s.folder_id === f.id && (tag === null || s.tags.includes(tag)));
     if (own.length === 0) return [row];
 
     const leaves = element("div", "leaves");
@@ -119,7 +119,7 @@ export function startFolders(panel: HTMLElement, changed: () => Promise<void>): 
   /** The link to a source takes one line, and a name that is cut there is told in full under the pointer. */
   function leaf(s: Panel["sources"][number]): HTMLAnchorElement {
     const a = timelineLink(s.title, { source: String(s.id) });
-    a.href = sourceAt(s.id);
+    a.href = sourceAt(s.id, tag);
     a.title = s.title;
     if (a.pathname === location.pathname) a.setAttribute("aria-current", "page");
     return a;

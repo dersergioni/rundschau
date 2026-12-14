@@ -1,4 +1,8 @@
-/** What a timeline holds: all sources or those of a folder, narrowed to a tag when one is given, or one source alone. */
+/**
+ * What a timeline holds: all sources or those of a folder, narrowed to a tag
+ * when one is given, or one source alone. The tag of a source narrows nothing
+ * there, and stays for the folders that the reader goes on to.
+ */
 export type Scope = { folder: number | null; tag: string | null; source: number | null };
 
 /** The scope of the common timeline. */
@@ -22,7 +26,7 @@ export function parse(path: string, query = ""): Route | null {
   if (path === "/account") return { view: "account" };
   const [, kind, id] = path.match(/^\/(folder|source)\/(\d+)$/) ?? [];
   if (kind === "folder") return { view: "timeline", ...ALL, folder: Number(id), tag, sought };
-  if (kind === "source") return { view: "timeline", ...ALL, source: Number(id), sought };
+  if (kind === "source") return { view: "timeline", ...ALL, source: Number(id), tag, sought };
   return null;
 }
 
@@ -35,8 +39,8 @@ export function timelineAt({ folder, tag, source }: Scope, sought = ""): string 
   return query.length > 0 ? `${path}?${query.join("&")}` : path;
 }
 
-/** The address of the timeline of a source. */
-export const sourceAt = (source: number) => timelineAt({ ...ALL, source });
+/** The address of the timeline of a source, which keeps the tag that narrows the timeline before it. */
+export const sourceAt = (source: number, tag: string | null = null) => timelineAt({ ...ALL, source, tag });
 
 /** The query by which a call to the server names a timeline. */
 export function queryOf({ folder, tag, source }: Scope): string {

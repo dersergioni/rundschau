@@ -45,6 +45,54 @@ test("a tag narrows the timeline on the screen until a second press takes it awa
   await expect(headlines(page).last()).toHaveText("Album 1");
 });
 
+test("a tag leaves in the folders the sources that carry it, and stays from source to source", async ({
+  page,
+  reader,
+}) => {
+  const music = reader.folder("Music");
+  const [clip, live] = [reader.source("Clip", music), reader.source("Live", music)];
+  reader.entries(clip, 40);
+  reader.entries(live, 2);
+  reader.entries(reader.source("Album", music), 5);
+  reader.source("News");
+  for (const source of [clip, live]) reader.tag(source, "YouTube");
+  const leaves = page.locator("#folders .leaves .view");
+  const youtube = tags(page).filter({ hasText: "YouTube" });
+  const counts = page.locator("#folders nav[aria-label=Folders] .count");
+
+  await page.goto(reader.url);
+  await button(page, "Sources of Music").click();
+  await expect(leaves).toHaveText(["Album", "Clip", "Live"]);
+  await expect(counts).toHaveText(["", "47", "5", "40", "2"]);
+  await youtube.click();
+  await expect(leaves).toHaveText(["Clip", "Live"]);
+  await expect(counts).toHaveText(["", "42", "40", "2"]);
+  // No source of this folder carries the tag.
+  await expect(button(page, "Sources of Default")).toHaveCount(0);
+
+  await page.getByRole("link", { name: /^Live,/ }).click();
+  await expect(page).toHaveURL(`${reader.url}/source/${live}?tag=YouTube`);
+  await expect(page.locator("#title")).toHaveText("Live");
+  await expect(youtube).toHaveAttribute("aria-current", "true");
+  await expect(leaves).toHaveText(["Clip", "Live"]);
+  await expect(headlines(page)).toHaveText(["Live 1", "Live 2"]);
+
+  // Without the tag the source stays on the screen.
+  await youtube.click();
+  await expect(page).toHaveURL(`${reader.url}/source/${live}`);
+  await expect(leaves).toHaveText(["Album", "Clip", "Live"]);
+  await expect(headlines(page)).toHaveText(["Live 1", "Live 2"]);
+
+  // The name of a source on a card keeps the tag as well, and a tag that the source does not carry goes.
+  await youtube.click();
+  await expect(page).toHaveURL(`${reader.url}/?tag=YouTube`);
+  await page.locator("a.source", { hasText: "Clip" }).first().click();
+  await expect(page).toHaveURL(`${reader.url}/source/${clip}?tag=YouTube`);
+  await page.goto(`${reader.url}/source/${clip}?tag=Talks`);
+  await expect(page).toHaveURL(`${reader.url}/source/${clip}`);
+  await expect(headlines(page).first()).toHaveText("Clip 1");
+});
+
 test("a source gets its tags and loses them in the list of sources", async ({ page, reader }) => {
   reader.tag(reader.source("Lecture"), "YouTube");
   reader.source("Clip");

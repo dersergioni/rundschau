@@ -51,9 +51,9 @@ function media(card: Card): HTMLElement {
  * link to the timeline of that source, its time, a link to its discussion
  * when it has one, and its bookmark. In the look "compact" it is a row. In
  * the look "pictures" it is a tile, with its picture or its description
- * above the headline.
+ * above the headline. `tag` is the one that narrows the list.
  */
-export function cardRow(card: Card, look: Look = "compact"): HTMLLIElement {
+export function cardRow(card: Card, look: Look = "compact", tag: string | null = null): HTMLLIElement {
   const tile = look === "pictures";
   const row = element("li", tile ? "card pictures" : "card");
   const headline = element(card.link ? "a" : "span", "headline", card.headline);
@@ -61,7 +61,7 @@ export function cardRow(card: Card, look: Look = "compact"): HTMLLIElement {
   const time = element("time", "", when(card.time));
   time.dateTime = new Date(card.time * 1000).toISOString();
   const source = element(card.source_id === null ? "span" : "a", "source", card.source);
-  if (source instanceof HTMLAnchorElement) source.href = sourceAt(card.source_id!);
+  if (source instanceof HTMLAnchorElement) source.href = sourceAt(card.source_id!, tag);
   const meta = element("p", "meta");
   meta.append(source, " · ", time);
   if (card.discussion) {

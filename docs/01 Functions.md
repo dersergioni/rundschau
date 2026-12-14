@@ -20,8 +20,8 @@ It is not a public service: nobody signs up, and every choice here serves the on
 
 - There are three kinds of view: the common timeline of all sources, the timeline of one folder and the timeline of one source.
 - The name of a source, on a card and in the list of sources, opens its timeline. The way back of the browser leads to where the reader was.
-- A folder in the side panel unfolds at the press of the arrow beside its name and shows its sources in the order of their names, each with the number of its unseen entries and as a link to its timeline. A folder is folded at first, and each device keeps which ones the reader has unfolded.
-- A tag in the side panel narrows the timeline on the screen to the sources that carry it, and the title names both, as "Music · YouTube". From another view it narrows the common timeline. The tag stays while the reader goes from folder to folder, until a second press on it takes it away.
+- A folder in the side panel unfolds at the press of the arrow beside its name and shows its sources in the order of their names, each with the number of its unseen entries and as a link to its timeline. While a tag is chosen, a folder shows only the sources that carry it. A folder is folded at first, and each device keeps which ones the reader has unfolded.
+- A tag in the side panel narrows the timeline on the screen to the sources that carry it, and the title names both, as "Music · YouTube". From another view, and from the timeline of a source, it narrows the common timeline. The tag stays while the reader goes from folder to folder and from source to source, until a second press on it takes it away.
 - The Shorts of YouTube stay out of the timelines until the reader shows them on the page of the sources. The search finds them among the past entries.
 - A timeline shows each entry as a card.
 - A timeline is chronological, with no ranking.

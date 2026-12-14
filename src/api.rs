@@ -1054,6 +1054,7 @@ mod tests {
         assert_eq!(listed["sources"][0]["tags"], json!(["News", "Video"]));
         let panel = call(Method::GET, format!("{api}/api/panel"), Value::Null).await;
         assert_eq!(panel.1["tags"], json!(["News", "Video"]));
+        assert_eq!(panel.1["sources"][0]["tags"], json!(["News", "Video"]));
 
         let narrowed = format!("{api}/api/timeline?folder=1&tag=Video");
         assert_eq!(call(Method::GET, narrowed, Value::Null).await.0, 200);
@@ -1739,8 +1740,8 @@ mod tests {
         assert_eq!(count(&ask("timeline").await.1["unseen"]), 3);
 
         let (a, b) = (
-            json!({ "id": 1, "title": "A", "folder_id": 1 }),
-            json!({ "id": 2, "title": "B", "folder_id": 1 }),
+            json!({ "id": 1, "title": "A", "folder_id": 1, "tags": [] }),
+            json!({ "id": 2, "title": "B", "folder_id": 1, "tags": [] }),
         );
         assert_eq!(ask("panel").await.1["sources"], json!([a, b]));
         call(Method::DELETE, format!("{api}/api/sources/2"), Value::Null).await;

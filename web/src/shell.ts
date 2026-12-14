@@ -116,7 +116,7 @@ export function startShell(): void {
       const shown = route;
       if (shown.source !== null) name = sources.find((s) => s.id === shown.source)?.title ?? "";
       else name = shown.folder === null ? "All" : (folders.find((f) => f.id === shown.folder)?.name ?? "");
-      if (name && shown.tag !== null) name += ` · ${shown.tag}`;
+      if (name && shown.tag !== null && shown.source === null) name += ` · ${shown.tag}`;
     } else if (route) name = { sources: "Sources", bookmarks: "Bookmarks", account: "Account" }[route.view];
     part("title").textContent = name;
     part("here").textContent = name;
@@ -140,13 +140,15 @@ export function startShell(): void {
     keepLooksOf(folders.map((f) => f.id));
     draw();
     // A folder or a source that is gone gives its place to the common
-    // timeline, and a tag that no source carries any more stops narrowing.
+    // timeline, and a tag that no source carries any more, or that the source
+    // on the screen does not, stops narrowing.
     if (route?.view !== "timeline" || folders.length === 0) return;
     const shown = route;
+    const source = sources.find((s) => s.id === shown.source);
     const there = {
       folder: folders.some((f) => f.id === shown.folder) ? shown.folder : null,
-      tag: shown.tag !== null && tags.includes(shown.tag) ? shown.tag : null,
-      source: sources.some((s) => s.id === shown.source) ? shown.source : null,
+      tag: shown.tag !== null && (source?.tags ?? tags).includes(shown.tag) ? shown.tag : null,
+      source: source?.id ?? null,
     };
     if (timelineAt(there) !== timelineAt(shown)) go.replace(timelineAt(there, shown.sought));
   }

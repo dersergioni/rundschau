@@ -43,7 +43,7 @@ export function showFound(scope: Scope, frame: Frame): FoundView {
   frame.signal.addEventListener("abort", () => seeking.abort());
 
   function row(card: Card): HTMLElement {
-    const el = cardRow(card, look);
+    const el = cardRow(card, look, scope.tag);
     el.classList.toggle("seen", !card.unseen);
     return el;
   }

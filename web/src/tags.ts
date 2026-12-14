@@ -4,21 +4,20 @@ import { timelineLink } from "./unseen.js";
 
 /**
  * Draws the tags under the folders. A tag narrows the timeline on the
- * screen, or the common one from another view, and a second press on it
- * takes it away. A link that has the focus keeps it when the tags are
+ * screen, or the common one from another view and from the timeline of a
+ * source, and a second press on it takes it away. A link that has the focus keeps it when the tags are
  * drawn again.
  */
 export function showTags(panel: HTMLElement, tags: string[], route: Route | null): void {
   const focused = document.activeElement;
   const kept = focused instanceof HTMLAnchorElement && panel.contains(focused) ? focused.dataset.tag : undefined;
-  const folder = route?.view === "timeline" ? route.folder : null;
-  const current = route?.view === "timeline" ? route.tag : null;
+  const { folder, source, tag: current } = route?.view === "timeline" ? route : ALL;
 
   const nav = element("nav");
   nav.setAttribute("aria-label", "Tags");
   for (const tag of tags) {
     const a = timelineLink(tag, { tag });
-    a.href = timelineAt({ ...ALL, folder, tag: tag === current ? null : tag });
+    a.href = timelineAt(tag === current ? { folder, source, tag: null } : { ...ALL, folder, tag });
     if (tag === current) a.setAttribute("aria-current", "true");
     nav.append(a);
   }

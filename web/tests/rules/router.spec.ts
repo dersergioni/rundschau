@@ -20,7 +20,9 @@ test("each view has an address", () => {
   expect(timelineAt(ALL, "a")).toBe("/?q=a");
   expect(timelineAt(ALL)).toBe("/");
   const bbc = { ...ALL, source: 7 };
-  expect(parse("/source/7", "?tag=News&q=sun")).toEqual({ view: "timeline", ...bbc, sought: "sun" });
+  expect(parse("/source/7", "?q=sun")).toEqual({ view: "timeline", ...bbc, sought: "sun" });
+  expect(parse("/source/7", "?tag=News")).toEqual({ view: "timeline", ...bbc, tag: "News", sought: "" });
+  expect(timelineAt({ ...bbc, tag: "News" })).toBe("/source/7?tag=News");
   expect(timelineAt(bbc, "sun")).toBe("/source/7?q=sun");
   expect(queryOf(bbc)).toBe("source=7");
   expect(parse("/bookmarks")).toEqual({ view: "bookmarks" });

@@ -230,6 +230,7 @@ pub struct Titled {
     pub id: i64,
     pub title: String,
     pub folder_id: i64,
+    pub tags: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -839,6 +840,7 @@ impl Store {
 
     /// The sources by their names, in the order of `sources`.
     pub fn titles(&self, reader: i64) -> Result<Vec<Titled>> {
+        let mut tags = tags_by_source(&self.conn, reader)?;
         Ok(self
             .conn
             .prepare_cached(
@@ -846,10 +848,12 @@ impl Store {
                  WHERE reader_id = ?1 AND removed = 0 ORDER BY title COLLATE NOCASE",
             )?
             .query_map([reader], |r| {
+                let id = r.get(0)?;
                 Ok(Titled {
-                    id: r.get(0)?,
+                    id,
                     title: r.get(1)?,
                     folder_id: r.get(2)?,
+                    tags: tags.remove(&id).unwrap_or_default(),
                 })
             })?
             .collect::<rusqlite::Result<_>>()?)
