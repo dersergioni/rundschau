@@ -188,7 +188,7 @@ test("a button begins where the text above it begins, and buttons side by side s
 test("the side panel ends with the version and the commit that the server is built from", async ({ page, reader }) => {
   await page.goto(reader.url);
   const build = page.locator("#menu .build");
-  await expect(build).toHaveText(/^Version \d+\.\d+\.\d+ · [0-9a-f]{7}\+?$/);
+  await expect(build).toHaveText(/^Version \d+\.\d+\.\d+(-beta\.\d+)? · [0-9a-f]{7}\+?$/);
   await expect(build.getByRole("link")).toHaveAttribute(
     "href",
     /^https:\/\/github\.com\/dersergioni\/rundschau\/commit\/[0-9a-f]{40}$/,
