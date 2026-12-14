@@ -166,12 +166,14 @@ pub struct Validators {
     pub last_modified: Option<String>,
 }
 
-/// The common timeline of a reader or the timeline of one folder, each
-/// narrowed to the sources with a tag when one is named.
-#[derive(Clone, Copy)]
+/// The common timeline of a reader, the timeline of one folder, each
+/// narrowed to the sources with a tag when one is named, or the timeline of
+/// one source.
+#[derive(Clone, Copy, Default)]
 pub struct View<'a> {
     pub folder: Option<i64>,
     pub tag: Option<&'a str>,
+    pub source: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -180,6 +182,8 @@ pub struct Card {
     pub headline: String,
     pub link: Option<String>,
     pub source: String,
+    /// The id of the source, absent when the reader has removed it.
+    pub source_id: Option<i64>,
     pub time: i64,
     /// The place in the order of seeing, absent while unseen.
     pub place: Option<i64>,
@@ -209,14 +213,15 @@ pub struct Folder {
     pub is_default: bool,
 }
 
-/// How many unseen entries wait behind the links of the side panel. A folder
-/// or a tag that has none is left out.
+/// How many unseen entries wait behind the links of the side panel, and in
+/// each source. What has none is left out.
 #[derive(Debug, Default, PartialEq, Serialize)]
 pub struct Unseen {
     /// Those of the common timeline.
     pub all: i64,
     pub folders: BTreeMap<i64, i64>,
     pub tags: BTreeMap<String, i64>,
+    pub sources: BTreeMap<i64, i64>,
 }
 
 #[derive(Serialize)]
@@ -247,22 +252,25 @@ pub enum Added {
 
 /// What a card shows of an entry `e`, with the reader's source `s`, place in
 /// the timeline `t` and bookmark `b`.
-const CARD: &str = "e.id, e.headline, e.link, s.title, e.time, t.seen,
+const CARD: &str = "e.id, e.headline, e.link, s.title,
+    CASE WHEN s.removed = 0 THEN s.id END, e.time, t.seen,
     (t.seen IS NULL AND t.hidden = 0) IS TRUE, b.at IS NOT NULL,
     e.description,
     (e.picture IS NOT NULL AND e.picture IS NOT e.picture_failed)
     OR e.page_picture IS NOT NULL OR (e.page_asked = 0 AND e.link IS NOT NULL),
     e.discussion_link";
 
-/// The entries of a view: ?1 is the reader, ?2 the folder and ?3 the tag.
+/// The entries of a view: ?1 is the reader, ?2 the folder, ?3 the tag and ?4
+/// the source.
 /// A view leaves out the hidden entries.
 const VIEW: &str = "FROM timeline t
     JOIN entry e ON e.id = t.entry_id
     JOIN source s ON s.reader_id = t.reader_id AND s.feed_id = e.feed_id";
 const IN_VIEW: &str = "WHERE t.reader_id = ?1 AND t.hidden = 0";
-/// Narrows the sources `s` to the folder and the tag of a view.
+/// Narrows the sources `s` to those of a view.
 const OF_VIEW: &str = "AND (?2 IS NULL OR s.folder_id = ?2)
-    AND (?3 IS NULL OR EXISTS (SELECT 1 FROM source_tag WHERE source_id = s.id AND tag = ?3))";
+    AND (?3 IS NULL OR EXISTS (SELECT 1 FROM source_tag WHERE source_id = s.id AND tag = ?3))
+    AND (?4 IS NULL OR s.id = ?4)";
 
 /// Whether the entry `e` is hidden from the reader `r`: a Short of YouTube
 /// while the reader hides the Shorts.
@@ -329,11 +337,18 @@ impl Store {
         view: View<'_>,
         before: Option<i64>,
     ) -> Result<(Vec<Card>, bool)> {
-        let sql = cards_in_view("AND t.seen < ?4 ORDER BY t.seen DESC LIMIT ?5");
+        let sql = cards_in_view("AND t.seen < ?5 ORDER BY t.seen DESC LIMIT ?6");
         let before = before.unwrap_or(i64::MAX);
         let mut cards = self.cards(
             &sql,
-            params![reader, view.folder, view.tag, before, SEEN_PAGE + 1],
+            params![
+                reader,
+                view.folder,
+                view.tag,
+                view.source,
+                before,
+                SEEN_PAGE + 1
+            ],
         )?;
         let older = cards.len() as i64 > SEEN_PAGE;
         cards.truncate(SEEN_PAGE as usize);
@@ -353,7 +368,15 @@ impl Store {
         let sql = cards_in_view(UNSEEN_AFTER);
         let mut cards = self.cards(
             &sql,
-            params![reader, view.folder, view.tag, time, id, UNSEEN_PAGE + 1],
+            params![
+                reader,
+                view.folder,
+                view.tag,
+                view.source,
+                time,
+                id,
+                UNSEEN_PAGE + 1
+            ],
         )?;
         let more = cards.len() as i64 > UNSEEN_PAGE;
         cards.truncate(UNSEEN_PAGE as usize);
@@ -373,6 +396,7 @@ impl Store {
         let mut sources = self.conn.prepare_cached(&sql)?;
         for source in sources.query_map([reader], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))? {
             let (id, folder, count): (i64, i64, i64) = source?;
+            unseen.sources.insert(id, count);
             let carried = tags.get(&id).map_or(&[][..], Vec::as_slice);
             if view.tag.is_none_or(|tag| carried.iter().any(|t| t == tag)) {
                 unseen.all += count;
@@ -398,10 +422,13 @@ impl Store {
         head: i64,
     ) -> Result<Vec<Card>> {
         let sql = cards_in_view(
-            "AND t.seen IS NULL AND t.entry_id > ?6 AND (t.time, t.entry_id) <= (?4, ?5)
+            "AND t.seen IS NULL AND t.entry_id > ?7 AND (t.time, t.entry_id) <= (?5, ?6)
              ORDER BY t.time, t.entry_id",
         );
-        self.cards(&sql, params![reader, view.folder, view.tag, time, id, head])
+        self.cards(
+            &sql,
+            params![reader, view.folder, view.tag, view.source, time, id, head],
+        )
     }
 
     fn cards(&self, sql: &str, params: impl rusqlite::Params) -> Result<Vec<Card>> {
@@ -414,13 +441,14 @@ impl Store {
                     headline: r.get(1)?,
                     link: r.get(2)?,
                     source: r.get(3)?,
-                    time: r.get(4)?,
-                    place: r.get(5)?,
-                    unseen: r.get(6)?,
-                    bookmarked: r.get(7)?,
-                    description: r.get(8)?,
-                    picture: r.get(9)?,
-                    discussion: r.get(10)?,
+                    source_id: r.get(4)?,
+                    time: r.get(5)?,
+                    place: r.get(6)?,
+                    unseen: r.get(7)?,
+                    bookmarked: r.get(8)?,
+                    description: r.get(9)?,
+                    picture: r.get(10)?,
+                    discussion: r.get(11)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?)
@@ -485,10 +513,10 @@ impl Store {
         // range of ids would have it read every entry of the reader.
         let ids: Vec<i64> = tx
             .prepare(&format!(
-                "SELECT t.entry_id {VIEW} {IN_VIEW} {OF_VIEW} AND t.seen IS NULL AND +t.entry_id <= ?4
+                "SELECT t.entry_id {VIEW} {IN_VIEW} {OF_VIEW} AND t.seen IS NULL AND +t.entry_id <= ?5
                  ORDER BY t.time, t.entry_id"
             ))?
-            .query_map(params![reader, view.folder, view.tag, head], |r| r.get(0))?
+            .query_map(params![reader, view.folder, view.tag, view.source, head], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         if ids.is_empty() {
             return Ok(());
@@ -547,10 +575,10 @@ impl Store {
         tx.execute(
             &format!(
                 "UPDATE timeline SET seen = NULL
-                 WHERE reader_id = ?1 AND seen >= ?4
-                   AND entry_id IN (SELECT t.entry_id {VIEW} {IN_VIEW} {OF_VIEW} AND t.seen >= ?4)"
+                 WHERE reader_id = ?1 AND seen >= ?5
+                   AND entry_id IN (SELECT t.entry_id {VIEW} {IN_VIEW} {OF_VIEW} AND t.seen >= ?5)"
             ),
-            params![reader, view.folder, view.tag, place],
+            params![reader, view.folder, view.tag, view.source, place],
         )?;
         changed_marks(&tx, reader)?;
         Ok(tx.commit()?)
@@ -622,10 +650,10 @@ impl Store {
              JOIN source s ON s.reader_id = ?1 AND s.feed_id = e.feed_id
              LEFT JOIN timeline t ON t.reader_id = s.reader_id AND t.entry_id = e.id
              LEFT JOIN bookmark b ON b.reader_id = s.reader_id AND b.entry_id = e.id
-             WHERE headline_index MATCH ?4 {OF_VIEW}
-                 AND (?5 OR (t.seen IS NULL AND t.hidden = 0))
-                 AND (e.time, e.id) < (?6, ?7)
-             ORDER BY e.time DESC, e.id DESC LIMIT ?8"
+             WHERE headline_index MATCH ?5 {OF_VIEW}
+                 AND (?6 OR (t.seen IS NULL AND t.hidden = 0))
+                 AND (e.time, e.id) < (?7, ?8)
+             ORDER BY e.time DESC, e.id DESC LIMIT ?9"
         );
         let (time, id) = before.unwrap_or((i64::MAX, i64::MAX));
         let mut cards = self.cards(
@@ -634,6 +662,7 @@ impl Store {
                 reader,
                 view.folder,
                 view.tag,
+                view.source,
                 sought,
                 past,
                 time,
@@ -798,6 +827,18 @@ impl Store {
             s.tags = tags.remove(&s.id).unwrap_or_default();
         }
         Ok(sources)
+    }
+
+    /// The title of a source that the reader has now.
+    pub fn source_title(&self, reader: i64, id: i64) -> Result<String> {
+        self.conn
+            .query_row(
+                "SELECT title FROM source WHERE reader_id = ?1 AND id = ?2 AND removed = 0",
+                [reader, id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or(Error::NotFound)
     }
 
     /// The tags that the reader's sources carry, in the order of their names.
@@ -1072,8 +1113,8 @@ impl Store {
 /// True for a feed that a reader has as a source.
 const HAS_READERS: &str = "EXISTS (SELECT 1 FROM source WHERE feed_id = feed.id AND removed = 0)";
 
-const UNSEEN_AFTER: &str = "AND t.seen IS NULL AND (t.time, t.entry_id) > (?4, ?5)
-    ORDER BY t.time, t.entry_id LIMIT ?6";
+const UNSEEN_AFTER: &str = "AND t.seen IS NULL AND (t.time, t.entry_id) > (?5, ?6)
+    ORDER BY t.time, t.entry_id LIMIT ?7";
 
 const ADD_FOLDER: &str = "INSERT INTO folder (reader_id, name, position)
     VALUES (?1, ?2, (SELECT MAX(position) + 1 FROM folder WHERE reader_id = ?1))";
@@ -1508,6 +1549,7 @@ mod tests {
     const ALL: View = View {
         folder: None,
         tag: None,
+        source: None,
     };
     /// The owner, whom every file has, and a reader who was invited.
     const ME: i64 = 1;
@@ -1711,7 +1753,7 @@ mod tests {
             .unwrap();
         let photo = View {
             folder: Some(2),
-            tag: None,
+            ..ALL
         };
         let mut f = feed(vec![
             entry("fresh", Some(NOW - HOUR)),
@@ -1802,7 +1844,7 @@ mod tests {
         s.add_folder(ME, "Photo").unwrap();
         let photo = View {
             folder: Some(2),
-            tag: None,
+            ..ALL
         };
         let f = feed(vec![
             entry("b1", Some(NOW - 150 * 60)),
@@ -1844,7 +1886,7 @@ mod tests {
         s.add_folder(ME, "Photo").unwrap();
         let photo = View {
             folder: Some(2),
-            tag: None,
+            ..ALL
         };
         let f = feed(vec![entry("b1", Some(NOW - 90 * 60))]);
         add(&mut s, "https://example.org/b", Some(2), &f, NOW).unwrap();
@@ -1875,6 +1917,48 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_source_has_a_timeline_of_its_own() {
+        let mut s = store();
+        let f = feed(vec![
+            entry("b1", Some(NOW - 90 * 60)),
+            entry("b2", Some(NOW - 60)),
+        ]);
+        add(&mut s, "https://example.org/b", None, &f, NOW).unwrap();
+        let b = View {
+            source: Some(2),
+            ..ALL
+        };
+        assert_eq!(unseen(&s, b), ["b1", "b2"]);
+        assert_eq!(s.count_unseen(ME, b).unwrap().sources[&2], 2);
+
+        // Seen marks are one for all views, and "to newest" keeps to the source.
+        s.mark_seen(ME, &[id(&s, "a1"), id(&s, "b1")]).unwrap();
+        assert_eq!(seen(&s, b), ["b1"]);
+        s.skip_to_newest(ME, b, s.head().unwrap()).unwrap();
+        assert_eq!(seen(&s, ALL), ["a1", "b1", "b2"]);
+        assert_eq!(unseen(&s, ALL), ["a2", "a3"]);
+        s.read_from(ME, b, id(&s, "b1")).unwrap();
+        assert_eq!(seen(&s, ALL), ["a1"]);
+        assert_eq!(unseen(&s, b), ["b1", "b2"]);
+
+        let sought = words::sought("b2").unwrap();
+        let (cards, _) = s.search(ME, b, &sought, true, None).unwrap();
+        assert_eq!(cards[0].source_id, Some(2));
+        let a = View {
+            source: Some(1),
+            ..ALL
+        };
+        assert!(s.search(ME, a, &sought, true, None).unwrap().0.is_empty());
+
+        // A removed source has no timeline to go to, and its entries say so.
+        s.source_title(ME, 2).unwrap();
+        s.remove_source(ME, 2).unwrap();
+        assert!(matches!(s.source_title(ME, 2), Err(Error::NotFound)));
+        let (cards, _) = s.search(ME, ALL, &sought, true, None).unwrap();
+        assert_eq!(cards[0].source_id, None);
+    }
+
     /// Tag names as the API passes them on.
     fn tags(names: &[&str]) -> Vec<String> {
         names.iter().map(|n| n.to_string()).collect()
@@ -1893,7 +1977,7 @@ mod tests {
         }
 
         let counted = |s: &Store, folder, tag| {
-            let unseen = s.count_unseen(ME, View { folder, tag }).unwrap();
+            let unseen = s.count_unseen(ME, View { folder, tag, ..ALL }).unwrap();
             let tags: Vec<_> = unseen.tags.into_iter().collect();
             (unseen.all, Vec::from_iter(unseen.folders), tags)
         };
@@ -1921,7 +2005,7 @@ mod tests {
         s.add_folder(ME, "Photo").unwrap();
         let f = feed(vec![entry("b1", Some(NOW - 90 * 60))]);
         add(&mut s, "https://example.org/b", Some(2), &f, NOW).unwrap();
-        let view = |folder, tag| View { folder, tag };
+        let view = |folder, tag| View { folder, tag, ..ALL };
         let video = view(None, Some("Video"));
         let photo_video = view(Some(2), Some("Video"));
         assert!(unseen(&s, video).is_empty());
@@ -2657,7 +2741,7 @@ mod tests {
         // What is past stands in brackets.
         let found = |folder: Option<i64>, tag: Option<&str>, typed: &str, past: bool| {
             let sought = words::sought(typed).unwrap();
-            let view = View { folder, tag };
+            let view = View { folder, tag, ..ALL };
             let (cards, _) = s.search(ME, view, &sought, past, None).unwrap();
             let told = cards.iter().map(|c| match c.unseen {
                 true => c.headline.clone(),
@@ -2805,7 +2889,7 @@ mod tests {
                 GUEST,
                 View {
                     folder: Some(1),
-                    tag: None
+                    ..ALL
                 },
                 0,
                 0
@@ -2871,9 +2955,10 @@ mod tests {
             .conn
             .prepare(&sql)
             .unwrap()
-            .query_map(params![ME, None::<i64>, None::<&str>, 0, 0, 10], |r| {
-                r.get(3)
-            })
+            .query_map(
+                params![ME, None::<i64>, None::<&str>, None::<i64>, 0, 0, 10],
+                |r| r.get(3),
+            )
             .unwrap()
             .collect::<rusqlite::Result<_>>()
             .unwrap();

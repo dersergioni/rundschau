@@ -53,7 +53,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/opml", get(export).post(import))
         .route(
             "/api/sources/{id}",
-            patch(change_source).delete(remove_source),
+            get(source).patch(change_source).delete(remove_source),
         )
         .route("/api/sources/{id}/tags", put(tag_source))
         .route("/api/folders", get(folders).post(add_folder))
@@ -71,6 +71,7 @@ pub fn router(app: Arc<App>) -> Router {
         // The page shows every view at an address of its own.
         .route("/", get(page))
         .route("/folder/{id}", get(page))
+        .route("/source/{id}", get(page))
         .route("/sources", get(page))
         .route("/bookmarks", get(page))
         .route("/account", get(page))
@@ -256,10 +257,22 @@ fn done(result: store::Result<()>) -> Done {
 
 // Timeline
 
+/// The view that a page shows.
 #[derive(Deserialize)]
 struct InView {
     folder: Option<i64>,
     tag: Option<String>,
+    source: Option<i64>,
+}
+
+impl InView {
+    fn view(&self) -> View<'_> {
+        View {
+            folder: self.folder,
+            tag: self.tag.as_deref(),
+            source: self.source,
+        }
+    }
 }
 
 /// What a page needs to open a view at the reading position.
@@ -276,12 +289,9 @@ struct Opened {
     more: bool,
 }
 
-async fn timeline(State(app): Shared, me: Session, Query(q): Query<InView>) -> Reply<Opened> {
+async fn timeline(State(app): Shared, me: Session, Query(shown): Query<InView>) -> Reply<Opened> {
     let opened = app.store.run(move |store| {
-        let view = View {
-            folder: q.folder,
-            tag: q.tag.as_deref(),
-        };
+        let view = shown.view();
         let (seen, older) = store.seen(me.reader, view, None)?;
         let (unseen, more) = store.unseen(me.reader, view, 0, 0)?;
         Ok(Opened {
@@ -299,8 +309,6 @@ async fn timeline(State(app): Shared, me: Session, Query(q): Query<InView>) -> R
 
 #[derive(Deserialize)]
 struct Before {
-    folder: Option<i64>,
-    tag: Option<String>,
     before: i64,
 }
 
@@ -310,16 +318,15 @@ struct Older {
     older: bool,
 }
 
-async fn older(State(app): Shared, me: Session, Query(q): Query<Before>) -> Reply<Older> {
+async fn older(
+    State(app): Shared,
+    me: Session,
+    Query(shown): Query<InView>,
+    Query(q): Query<Before>,
+) -> Reply<Older> {
     let (cards, older) = app
         .store
-        .run(move |store| {
-            let view = View {
-                folder: q.folder,
-                tag: q.tag.as_deref(),
-            };
-            store.seen(me.reader, view, Some(q.before))
-        })
+        .run(move |store| store.seen(me.reader, shown.view(), Some(q.before)))
         .await?;
     Ok(Json(Older { cards, older }))
 }
@@ -328,8 +335,6 @@ async fn older(State(app): Shared, me: Session, Query(q): Query<Before>) -> Repl
 /// the last arrival.
 #[derive(Deserialize)]
 struct After {
-    folder: Option<i64>,
-    tag: Option<String>,
     time: i64,
     id: i64,
     head: i64,
@@ -343,12 +348,14 @@ struct More {
     more: bool,
 }
 
-async fn more(State(app): Shared, me: Session, Query(q): Query<After>) -> Reply<More> {
+async fn more(
+    State(app): Shared,
+    me: Session,
+    Query(shown): Query<InView>,
+    Query(q): Query<After>,
+) -> Reply<More> {
     let more = app.store.run(move |store| {
-        let view = View {
-            folder: q.folder,
-            tag: q.tag.as_deref(),
-        };
+        let view = shown.view();
         let mut cards = store.late(me.reader, view, q.time, q.id, q.head)?;
         let (next, more) = store.unseen(me.reader, view, q.time, q.id)?;
         cards.extend(next);
@@ -364,14 +371,10 @@ async fn more(State(app): Shared, me: Session, Query(q): Query<After>) -> Reply<
 
 /// How many unseen entries wait behind the links of the side panel of a page
 /// that shows this view.
-async fn unseen(State(app): Shared, me: Session, Query(q): Query<InView>) -> Reply<Unseen> {
-    let counted = app.store.run(move |store| {
-        let view = View {
-            folder: q.folder,
-            tag: q.tag.as_deref(),
-        };
-        store.count_unseen(me.reader, view)
-    });
+async fn unseen(State(app): Shared, me: Session, Query(shown): Query<InView>) -> Reply<Unseen> {
+    let counted = app
+        .store
+        .run(move |store| store.count_unseen(me.reader, shown.view()));
     Ok(Json(counted.await?))
 }
 
@@ -406,8 +409,8 @@ async fn seen(State(app): Shared, me: Session, Json(report): Json<Report>) -> Re
 
 #[derive(Deserialize)]
 struct ToNewest {
-    folder: Option<i64>,
-    tag: Option<String>,
+    #[serde(flatten)]
+    shown: InView,
     head: i64,
     rev: i64,
 }
@@ -419,11 +422,7 @@ async fn to_newest(State(app): Shared, me: Session, Json(q): Json<ToNewest>) -> 
         if store.rev(me.reader)? != q.rev {
             return Ok(false);
         }
-        let view = View {
-            folder: q.folder,
-            tag: q.tag.as_deref(),
-        };
-        store.skip_to_newest(me.reader, view, q.head)?;
+        store.skip_to_newest(me.reader, q.shown.view(), q.head)?;
         Ok(true)
     });
     if skipped.await? {
@@ -444,21 +443,15 @@ async fn undo(State(app): Shared, me: Session) -> Done {
 /// The entry at the top edge of the page.
 #[derive(Deserialize)]
 struct Top {
-    folder: Option<i64>,
-    tag: Option<String>,
+    #[serde(flatten)]
+    shown: InView,
     id: i64,
 }
 
 async fn read_from(State(app): Shared, me: Session, Json(q): Json<Top>) -> Done {
     done(
         app.store
-            .run(move |store| {
-                let view = View {
-                    folder: q.folder,
-                    tag: q.tag.as_deref(),
-                };
-                store.read_from(me.reader, view, q.id)
-            })
+            .run(move |store| store.read_from(me.reader, q.shown.view(), q.id))
             .await,
     )
 }
@@ -513,8 +506,6 @@ const SEARCH_BYTES: usize = 200;
 
 #[derive(Deserialize)]
 struct Sought {
-    folder: Option<i64>,
-    tag: Option<String>,
     q: String,
     /// Whether the entries that the reader has seen or never had in the
     /// timeline are searched as well as the unseen ones.
@@ -533,20 +524,21 @@ struct FoundEntries {
 
 /// The entries of a view whose headlines have every word of the search, in
 /// any of its forms, the newest first.
-async fn search(State(app): Shared, me: Session, Query(q): Query<Sought>) -> Reply<FoundEntries> {
+async fn search(
+    State(app): Shared,
+    me: Session,
+    Query(shown): Query<InView>,
+    Query(q): Query<Sought>,
+) -> Reply<FoundEntries> {
     if q.q.len() > SEARCH_BYTES {
         return Err(bad("the search is too long"));
     }
     let before = q.time.zip(q.id);
     let (cards, more) = match words::sought(&q.q) {
         Some(sought) => {
-            let found = app.store.run(move |store| {
-                let view = View {
-                    folder: q.folder,
-                    tag: q.tag.as_deref(),
-                };
-                store.search(me.reader, view, &sought, q.past, before)
-            });
+            let found = app
+                .store
+                .run(move |store| store.search(me.reader, shown.view(), &sought, q.past, before));
             found.await?
         }
         None => (Vec::new(), false),
@@ -607,6 +599,21 @@ async fn sources(State(app): Shared, me: Session) -> Reply<Sources> {
         })
     });
     Ok(Json(sources.await?))
+}
+
+#[derive(Serialize)]
+struct Titled {
+    title: String,
+}
+
+/// What the page that shows the timeline of a source tells of it.
+async fn source(State(app): Shared, me: Session, Path(id): Path<i64>) -> Reply<Titled> {
+    let title = app
+        .store
+        .run(move |store| store.source_title(me.reader, id));
+    Ok(Json(Titled {
+        title: title.await?,
+    }))
 }
 
 #[derive(Deserialize)]
@@ -1681,12 +1688,73 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn every_call_of_a_timeline_keeps_to_the_source_that_it_names() {
+        // A date to come makes the entries new to the timeline.
+        let feed = |title: &str, ids: &[&str]| {
+            let items: String = ids
+                .iter()
+                .map(|id| {
+                    format!(
+                        "<item><guid>{id}</guid><title>{id}</title>
+                            <pubDate>Fri, 01 Jan 2100 00:00:00 GMT</pubDate></item>"
+                    )
+                })
+                .collect();
+            format!("<rss version=\"2.0\"><channel><title>{title}</title>{items}</channel></rss>")
+        };
+        let (a, b) = (feed("A", &["a1"]), feed("B", &["b1", "b2"]));
+        let site = Router::new()
+            .route("/a", get(move || async move { a }))
+            .route("/b", get(move || async move { b }));
+        let (api, site) = (server(false).await, serve(site).await);
+        for feed in ["a", "b"] {
+            let new = json!({ "feed_url": format!("{site}/{feed}") });
+            let added = call(Method::POST, format!("{api}/api/sources"), new).await;
+            assert_eq!(added.0, 204);
+        }
+        let ask = |path: &str| call(Method::GET, format!("{api}/api/{path}"), Value::Null);
+        let count = |cards: &Value| cards.as_array().unwrap().len();
+
+        assert_eq!(count(&ask("timeline").await.1["unseen"]), 3);
+        let opened = ask("timeline?source=2").await.1;
+        assert_eq!(count(&opened["unseen"]), 2);
+        assert_eq!(opened["unseen"][0]["source_id"], 2);
+        let unseen = ask("unseen?source=2").await.1;
+        assert_eq!(unseen["sources"], json!({ "1": 1, "2": 2 }));
+        let more = ask("timeline/more?source=2&time=0&id=0&head=0").await.1;
+        assert!(count(&more["cards"]) > 0);
+        assert!(
+            more["cards"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|c| c["source_id"] == 2)
+        );
+
+        let skip = json!({ "folder": null, "tag": null, "source": 2, "head": opened["head"], "rev": opened["rev"] });
+        let skipped = call(Method::POST, format!("{api}/api/to-newest"), skip).await;
+        assert_eq!(skipped.0, 204);
+        assert_eq!(count(&ask("timeline").await.1["unseen"]), 1);
+        let older = ask("timeline/older?source=2&before=99").await.1;
+        assert_eq!(count(&older["cards"]), 2);
+        let top = json!({ "source": 2, "id": opened["unseen"][0]["id"] });
+        let returned = call(Method::POST, format!("{api}/api/read-from"), top).await;
+        assert_eq!(returned.0, 204);
+        assert_eq!(count(&ask("timeline").await.1["unseen"]), 3);
+
+        assert_eq!(ask("sources/2").await.1, json!({ "title": "B" }));
+        call(Method::DELETE, format!("{api}/api/sources/2"), Value::Null).await;
+        assert_eq!(ask("sources/2").await.0, 404);
+    }
+
+    #[tokio::test]
     async fn the_page_is_sent_once_and_then_confirmed() {
         let api = server(false).await;
         let http = reqwest::Client::new();
         for view in [
             "/",
             "/folder/3",
+            "/source/3",
             "/sources",
             "/bookmarks",
             "/account",

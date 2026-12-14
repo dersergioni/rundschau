@@ -565,10 +565,7 @@ mod tests {
 
         refresh(&app, due(0).await.unwrap().pop().unwrap()).await;
         let one = words::sought("One").unwrap();
-        let all = store::View {
-            folder: None,
-            tag: None,
-        };
+        let all = store::View::default();
         let found = app
             .store
             .run(move |store| store.search(1, all, &one, true, None));
