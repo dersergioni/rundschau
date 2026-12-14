@@ -1,6 +1,7 @@
 import { Card, ask } from "./api.js";
 import { cardRow } from "./card.js";
 import { element } from "./dom.js";
+import { kept } from "./router.js";
 import type { Frame } from "./shell.js";
 import { inTurn } from "./turn.js";
 
@@ -26,5 +27,6 @@ export function showBookmarks(frame: Frame): void {
     list.append(...cards.map((card) => cardRow(card)));
     main.prepend(list);
     if (cards.length === 0) end.textContent = "No bookmarks";
+    window.scrollTo(0, kept().top ?? 0);
   });
 }

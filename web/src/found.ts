@@ -2,7 +2,7 @@ import { Card, FoundCards, ask } from "./api.js";
 import { cardFocus, cardRow } from "./card.js";
 import { button, element, tellWaiting } from "./dom.js";
 import { lookOf } from "./looks.js";
-import { queryOf } from "./router.js";
+import { Scope, kept, queryOf } from "./router.js";
 import type { Sought } from "./search.js";
 import type { Frame } from "./shell.js";
 import { inTurn } from "./turn.js";
@@ -20,7 +20,7 @@ export type FoundView = {
  * entries whose headlines have every word of it, in any of its forms, the
  * newest first. Nothing here marks an entry as seen.
  */
-export function showFound(folder: number | null, tag: string | null, frame: Frame): FoundView {
+export function showFound(scope: Scope, frame: Frame): FoundView {
   const { main } = frame;
   const list = element("ol", "cards");
   // Tells how much is found, and stands apart from the button, which is no news for a screen reader.
@@ -30,12 +30,14 @@ export function showFound(folder: number | null, tag: string | null, frame: Fram
   onward.append(button("More", () => load(true)));
   onward.hidden = true;
   main.replaceChildren(list, end, onward);
-  let look = lookOf(folder);
+  let look = lookOf(scope);
   list.classList.toggle("tiles", look === "pictures");
 
   let sought: Sought = { words: "", past: true };
   // What the list shows.
   let shown: Card[] = [];
+  // Where the first cards open: at the top, or where the reader left them.
+  let top = kept().top ?? 0;
   // Aborted when the reader seeks something else or leaves.
   let seeking = new AbortController();
   frame.signal.addEventListener("abort", () => seeking.abort());
@@ -56,7 +58,7 @@ export function showFound(folder: number | null, tag: string | null, frame: Fram
     const told = tellWaiting(end, signal);
     inTurn(async () => {
       if (signal.aborted) return;
-      const query = new URLSearchParams(queryOf(folder, tag));
+      const query = new URLSearchParams(queryOf(scope));
       query.set("q", sought.words);
       query.set("past", String(sought.past));
       const after = shown.at(-1);
@@ -79,7 +81,6 @@ export function showFound(folder: number | null, tag: string | null, frame: Fram
     if (!following) {
       shown = [];
       list.replaceChildren();
-      window.scrollTo(0, 0);
     }
     const first = list.children.length;
     // The reader who has called for more from the keyboard goes on from the first entry that comes.
@@ -91,6 +92,8 @@ export function showFound(folder: number | null, tag: string | null, frame: Fram
     if (found.more) end.textContent = `The newest ${shown.length}`;
     else if (shown.length > 0) end.textContent = `${shown.length} found`;
     else end.textContent = sought.past ? "Nothing found" : "Nothing found among the unseen entries";
+    if (!following) window.scrollTo(0, top);
+    top = 0;
   }
 
   return {
@@ -104,7 +107,7 @@ export function showFound(folder: number | null, tag: string | null, frame: Fram
       load(false);
     },
     relook() {
-      look = lookOf(folder);
+      look = lookOf(scope);
       // The card at the top edge stays there, and one that the edge cuts comes out from under it.
       const edge = frame.edge();
       const at = [...list.children].findIndex((card) => card.getBoundingClientRect().bottom > edge);

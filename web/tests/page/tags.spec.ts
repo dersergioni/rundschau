@@ -52,7 +52,7 @@ test("a source gets its tags and loses them in the list of sources", async ({ pa
   await expect(page.locator(".item").filter({ hasText: "Lecture" })).toContainText("tags: YouTube");
 
   // The tags of the reader are switches of the picked source.
-  await button(page, "Clip").click();
+  await button(page, "Edit Clip").click();
   const youtube = page.getByRole("button", { name: "YouTube", exact: true });
   await expect(youtube).toHaveAttribute("aria-pressed", "false");
   await youtube.focus();
@@ -84,7 +84,7 @@ test("two tags that are pressed one after the other both hold", async ({ page, r
   reader.tag(lecture, "YouTube");
   reader.source("Clip");
   await page.goto(`${reader.url}/sources`);
-  await button(page, "Clip").click();
+  await button(page, "Edit Clip").click();
   // The second press comes before the answer to the first.
   await page.route("**/tags", async (route) => {
     await new Promise((done) => setTimeout(done, 300));
@@ -106,7 +106,7 @@ test("a tag that no source carries any more stops narrowing the timeline", async
   reader.entries(reader.source("Clip"), 1);
   reader.tag(lecture, "Talks");
   await page.goto(`${reader.url}/sources`);
-  await button(page, "Lecture").click();
+  await button(page, "Edit Lecture").click();
   await button(page, "Talks").click();
   await expect(tags(page)).toHaveCount(0);
 

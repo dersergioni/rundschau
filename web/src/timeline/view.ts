@@ -2,7 +2,7 @@ import { Card, Marked, More, Older, Opened, Refused, ask, post, renewPage, until
 import { cardFocus, cardRow } from "../card.js";
 import { button, element, tellWaiting } from "../dom.js";
 import { lookOf } from "../looks.js";
-import { queryOf } from "../router.js";
+import { Scope, queryOf } from "../router.js";
 import type { Frame } from "../shell.js";
 import { when } from "../time.js";
 import { inTurn } from "../turn.js";
@@ -27,10 +27,11 @@ export type TimelineView = {
   relook(): void;
 };
 
-/** Shows the common timeline or the timeline of one folder, each narrowed by a tag when one is given. */
-export function showTimeline(folder: number | null, tag: string | null, frame: Frame): TimelineView {
+/** Shows the timeline of a scope. */
+export function showTimeline({ folder, tag, source }: Scope, frame: Frame): TimelineView {
   const { main, tools, signal } = frame;
-  const query = queryOf(folder, tag);
+  const scope = { folder, tag, source };
+  const query = queryOf(scope);
   // What each address of the view begins its query with.
   const view = query ? `${query}&` : "";
   const timeline = new Timeline();
@@ -44,7 +45,7 @@ export function showTimeline(folder: number | null, tag: string | null, frame: F
   mark.role = "separator";
   mark.ariaLabel = "Unseen from here";
 
-  let look = lookOf(folder);
+  let look = lookOf(scope);
   list.classList.toggle("tiles", look === "pictures");
 
   // The way back has one place in the bar: "Read from here" while the top
@@ -97,7 +98,7 @@ export function showTimeline(folder: number | null, tag: string | null, frame: F
     return el;
   }
 
-  /** What stands under the last row. A timeline without entries sends the reader to the sources. */
+  /** What stands under the last row. A timeline without entries, unless it is that of one source, sends the reader to the sources. */
   function tellEnd(): void {
     offered = false;
     if (rows.length > 0) {
@@ -105,12 +106,11 @@ export function showTimeline(folder: number | null, tag: string | null, frame: F
       end.textContent = timeline.moreLeft ? "" : "Nothing more has come";
       return;
     }
+    end.textContent = "Nothing has come yet. A source brings the entries published since the day before it was added.";
+    if (source !== null) return;
     const add = element("a", "", "Add a source");
     add.href = "/sources";
-    end.replaceChildren(
-      "Nothing has come yet. A source brings the entries published since the day before it was added. ",
-      add,
-    );
+    end.append(" ", add);
   }
 
   /** Loads the view and puts the reading position at the top edge. */
@@ -328,7 +328,7 @@ export function showTimeline(folder: number | null, tag: string | null, frame: F
 
   /** Draws the rows anew in the look that the timeline has now. The row at the top edge stays there. */
   function relook(): void {
-    look = lookOf(folder);
+    look = lookOf(scope);
     list.classList.toggle("tiles", look === "pictures");
     rows = rows.map((old, at) => {
       const el = row(timeline.cards[at]);
@@ -372,13 +372,13 @@ export function showTimeline(folder: number | null, tag: string | null, frame: F
     });
   }
 
-  newest.onclick = () => move(() => post("/api/to-newest", { folder, tag, head: timeline.head, rev: timeline.rev }));
+  newest.onclick = () => move(() => post("/api/to-newest", { ...scope, head: timeline.head, rev: timeline.rev }));
   from.onclick = () => {
     // The row at the top edge at the press, whenever the turn of the press comes.
     const at = topRow();
     if (at >= timeline.unseenFrom) return;
     const { id } = timeline.cards[at];
-    move(() => post("/api/read-from", { folder, tag, id }));
+    move(() => post("/api/read-from", { ...scope, id }));
   };
   undo.onclick = () => move(() => post("/api/undo"));
 

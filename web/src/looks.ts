@@ -1,4 +1,5 @@
 import { element } from "./dom.js";
+import { ALL, Scope } from "./router.js";
 
 const PICTURES = `<svg viewBox="0 0 18 18" aria-hidden="true"><path class="frame" d="M2.75 2.75h5v5h-5zM10.25 2.75h5v5h-5zM2.75 10.25h5v5h-5zM10.25 10.25h5v5h-5z" /></svg>`;
 
@@ -27,17 +28,20 @@ function kept(): Kept {
 
 const keep = (looks: Kept) => localStorage.setItem("looks", JSON.stringify(looks));
 
-/** The name under which the look of the common timeline or of a folder is kept. */
-const name = (folder: number | null) => (folder === null ? "common" : String(folder));
-
-export function lookOf(folder: number | null): Look {
-  const { all, own } = kept();
-  return own[name(folder)] ?? all;
+/** The name under which the look of a timeline is kept. A folder has one look, whatever tag narrows it. */
+function name({ folder, source }: Scope): string {
+  if (source !== null) return `source ${source}`;
+  return folder === null ? "common" : String(folder);
 }
 
-function setLook(folder: number | null, look: Look): void {
+export function lookOf(timeline: Scope): Look {
+  const { all, own } = kept();
+  return own[name(timeline)] ?? all;
+}
+
+function setLook(timeline: Scope, look: Look): void {
   const looks = kept();
-  looks.own[name(folder)] = look;
+  looks.own[name(timeline)] = look;
   keep(looks);
 }
 
@@ -46,11 +50,15 @@ function setLookOfAll(look: Look): void {
   keep({ all: look, own: {} });
 }
 
-/** Forgets the looks of the folders that are gone, so that a new folder with the id of one starts without a look. */
+/**
+ * Forgets the looks of the folders that are gone, so that a new folder with
+ * the id of one starts without a look. The id of a source stays its own.
+ */
 export function keepLooksOf(folders: number[]): void {
   const looks = kept();
-  const there = new Set([name(null), ...folders.map(name)]);
-  const own = Object.fromEntries(Object.entries(looks.own).filter(([view]) => there.has(view)));
+  const there = new Set([ALL, ...folders.map((folder) => ({ ...ALL, folder }))].map(name));
+  const stays = (view: string) => there.has(view) || view.startsWith("source ");
+  const own = Object.fromEntries(Object.entries(looks.own).filter(([view]) => stays(view)));
   if (Object.keys(own).length < Object.keys(looks.own).length) keep({ ...looks, own });
 }
 
@@ -61,7 +69,7 @@ function oneLook(): boolean {
 
 export type LookSwitch = {
   /** Shows the look of the timeline on the screen, or no switch on a view without one. */
-  show(timeline: { folder: number | null } | null): void;
+  show(timeline: Scope | null): void;
 };
 
 /**
@@ -78,20 +86,20 @@ export function startLooks(place: HTMLElement, changed: () => void): LookSwitch 
   const forAll = element("button", "for-all", "For all");
   forAll.title = "Give every timeline this look";
   place.append(pictures, forAll);
-  let folder: number | null = null;
+  let shown = ALL;
 
   function draw(offered: boolean): void {
-    pictures.setAttribute("aria-pressed", String(lookOf(folder) === "pictures"));
+    pictures.setAttribute("aria-pressed", String(lookOf(shown) === "pictures"));
     forAll.hidden = !offered || oneLook();
   }
 
   pictures.onclick = () => {
-    setLook(folder, lookOf(folder) === "pictures" ? "compact" : "pictures");
+    setLook(shown, lookOf(shown) === "pictures" ? "compact" : "pictures");
     draw(true);
     changed();
   };
   forAll.onclick = () => {
-    setLookOfAll(lookOf(folder));
+    setLookOfAll(lookOf(shown));
     const focused = document.activeElement === forAll;
     draw(false);
     if (focused) pictures.focus();
@@ -100,7 +108,7 @@ export function startLooks(place: HTMLElement, changed: () => void): LookSwitch 
   return {
     show(timeline) {
       place.hidden = timeline === null;
-      folder = timeline?.folder ?? null;
+      shown = timeline ?? ALL;
       draw(false);
     },
   };

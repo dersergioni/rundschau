@@ -8,6 +8,7 @@ function card(id: number, place: number | null = null): Card {
     headline: `Entry ${id}`,
     link: null,
     source: "Site",
+    source_id: 1,
     time: 1000 + id,
     place,
     unseen: place === null,

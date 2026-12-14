@@ -1,5 +1,5 @@
 import { element, groupName } from "./dom.js";
-import { Route, timelineAt } from "./router.js";
+import { ALL, Route, timelineAt } from "./router.js";
 import { timelineLink } from "./unseen.js";
 
 /**
@@ -18,7 +18,7 @@ export function showTags(panel: HTMLElement, tags: string[], route: Route | null
   nav.setAttribute("aria-label", "Tags");
   for (const tag of tags) {
     const a = timelineLink(tag, { tag });
-    a.href = timelineAt(folder, tag === current ? null : tag);
+    a.href = timelineAt({ ...ALL, folder, tag: tag === current ? null : tag });
     if (tag === current) a.setAttribute("aria-current", "true");
     nav.append(a);
   }

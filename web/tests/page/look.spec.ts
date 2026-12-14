@@ -247,7 +247,7 @@ test("nothing reaches beyond the screen", async ({ page, reader }) => {
         }
         if (path !== "/sources") continue;
         // The source that is picked, and the question before it goes.
-        await page.locator(".name").click();
+        await page.locator(".named button").click();
         expect(await beyond(), `a picked source at ${width}x${height}`).toBeLessThanOrEqual(0);
         await page.getByRole("button", { name: "Remove" }).click();
         expect(await beyond(), `a source to remove at ${width}x${height}`).toBeLessThanOrEqual(0);
@@ -347,7 +347,7 @@ test("what a feed says is shown as text", async ({ page, reader }) => {
     await page.goto(reader.url + path);
     await expect(page.getByText(markup).first()).toBeVisible();
   }
-  await page.locator(".name").click();
+  await page.locator(".named button").click();
   await page.getByRole("button", { name: "Remove" }).click();
   await expect(page.getByText(`Remove ${markup}?`)).toBeVisible();
   expect(await page.evaluate(() => (window as { broken?: number }).broken)).toBeUndefined();

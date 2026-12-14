@@ -1,5 +1,6 @@
 import { FETCHING_WITHIN, Found, Imported, Source, Sources, ask, patch, post, put, remove } from "./api.js";
 import { button, element, exactField, isTouched, listRow, outcome, redraw } from "./dom.js";
+import { keep, kept, sourceAt } from "./router.js";
 import type { Frame } from "./shell.js";
 import { when } from "./time.js";
 
@@ -39,13 +40,14 @@ function report(r: Imported): string {
 
 /**
  * Shows the sources by folder. The reader gives the address of a site,
- * chooses among the feeds that the server finds there, and picks a source
- * to change its title, folder and tags, or to remove it. Words, a folder
- * and a tag narrow the list. The folders themselves are changed in the side
- * panel, and the function that this one gives back takes the changed
- * folders into the list. The sources leave as an OPML file, the file in
- * which feed readers pass on their sources, and come in from one. The
- * Shorts of YouTube are shown in the timelines or hidden from them.
+ * chooses among the feeds that the server finds there, and picks a source to
+ * change its title, folder and tags, or to remove it. The name of a source
+ * leads to its timeline. Words, a folder and a tag narrow the list, and the
+ * reader who comes back finds it as they left it. The folders themselves are
+ * changed in the side panel, and the function that this one gives back takes
+ * the changed folders into the list. The sources leave as an OPML file, the
+ * file in which feed readers pass on their sources, and come in from one.
+ * The Shorts of YouTube are shown in the timelines or hidden from them.
  */
 export function showSources(frame: Frame): () => Promise<void> {
   const { main, signal } = frame;
@@ -71,6 +73,8 @@ export function showSources(frame: Frame): () => Promise<void> {
   const ofFolder = element("select");
   const ofTag = element("select");
   const left = element("span");
+  // How the reader left the list, until it is drawn so.
+  let before: ReturnType<typeof kept> | null = kept();
 
   let listed: Sources = { folders: [], sources: [], shorts: false, fetched_at: null, backup_at: null };
   // The source that shows its title as a field, with its folder and the button that removes it.
@@ -145,7 +149,11 @@ export function showSources(frame: Frame): () => Promise<void> {
     ofFolder.setAttribute("aria-label", "Sources of the folder");
     ofTag.setAttribute("aria-label", "Sources with the tag");
     left.role = "status";
-    words.oninput = ofFolder.onchange = ofTag.onchange = drawList;
+    const sift = () => {
+      keep({ sifted: { words: words.value, folder: ofFolder.value, tag: ofTag.value } });
+      drawList();
+    };
+    words.oninput = ofFolder.onchange = ofTag.onchange = sift;
     form.onsubmit = (e) => {
       e.preventDefault();
       if (isTouched()) words.blur();
@@ -153,7 +161,7 @@ export function showSources(frame: Frame): () => Promise<void> {
     words.onkeydown = (e) => {
       if (e.key !== "Escape") return;
       words.value = "";
-      drawList();
+      sift();
     };
     form.append(words, ofFolder, ofTag);
     return form;
@@ -388,7 +396,13 @@ export function showSources(frame: Frame): () => Promise<void> {
         pickedNote.textContent = "";
         drawList();
       };
-      li.append(button(s.title, pick, "name"));
+      const name = element("a", "name", s.title);
+      name.href = sourceAt(s.id);
+      const edit = button("Edit", pick);
+      edit.ariaLabel = `Edit ${s.title}`;
+      const head = element("div", "named");
+      head.append(name, edit);
+      li.append(head);
       if (s.tags.length > 0) li.append(element("span", "address", `tags: ${s.tags.join(", ")}`));
       li.append(...state(s));
     }
@@ -405,9 +419,13 @@ export function showSources(frame: Frame): () => Promise<void> {
     // The folder chosen for a new source stays chosen while it is there.
     const kept = folders.find((f) => String(f.id) === into.value) ?? folders.find((f) => f.is_default)!;
     fill(into, folderChoices(), String(kept.id));
-    fill(ofFolder, [["", "All folders"], ...folderChoices()]);
+    fill(ofFolder, [["", "All folders"], ...folderChoices()], before?.sifted?.folder);
     // A tag has a sign before it: its name may be that of another value.
-    fill(ofTag, [["", "All tags"], ["none", "No tag"], ...allTags().map((tag): Choice => [`=${tag}`, tag])]);
+    fill(
+      ofTag,
+      [["", "All tags"], ["none", "No tag"], ...allTags().map((tag): Choice => [`=${tag}`, tag])],
+      before?.sifted?.tag,
+    );
   }
 
   function drawList(): void {
@@ -443,10 +461,13 @@ export function showSources(frame: Frame): () => Promise<void> {
     drawFrame();
     if (picked !== null && picked === row) tellTags();
     else drawList();
+    if (before) window.scrollTo(0, before.top ?? 0);
+    before = null;
   }
 
   const page = element("div", "sources");
   page.append(element("h2", "heading", "Add a source"), addForm(), note, found);
+  words.value = before.sifted?.words ?? "";
   page.append(headed("Your sources", left), siftForm(), list, shorts, exchange(), told, health);
   main.replaceChildren(page);
   void load();

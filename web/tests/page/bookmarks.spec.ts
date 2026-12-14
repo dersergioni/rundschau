@@ -42,7 +42,7 @@ test("an entry that is discussed elsewhere has a link to the discussion", async 
   await page.goto(reader.url);
   const card = (headline: string) => page.locator(".card").filter({ hasText: headline });
   await expect(card("News 1").locator(".meta")).toHaveText(/^News · [^·]+$/);
-  await expect(card("News 1").getByRole("link")).toHaveCount(1);
+  await expect(card("News 1").locator(".discussion")).toHaveCount(0);
 
   const comments = card("Lobsters 2").getByRole("link", { name: "comments" });
   await expect(card("Lobsters 2").locator(".meta")).toHaveText(/^Lobsters · [^·]+ · comments$/);

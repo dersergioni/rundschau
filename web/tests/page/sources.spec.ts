@@ -74,7 +74,7 @@ test("words, a folder and a tag narrow the list of sources", async ({ page, read
 
   // The list stays narrowed while a source in it changes, and the row stays until the reader is done with it.
   await tag.selectOption("Daily");
-  await names.click();
+  await button(page, "Edit Photo story").click();
   await button(page, "Daily").click();
   await expect(button(page, "Daily")).toHaveCount(0);
   await button(page, "Done").click();
@@ -92,7 +92,7 @@ test("the name of a folder stays in sight over its sources", async ({ reader }) 
   ] as const) {
     const screen = await reader.device({ viewport: { width, height }, hasTouch });
     await screen.goto(`${reader.url}/sources`);
-    await button(screen, "Source 30").scrollIntoViewIfNeeded();
+    await button(screen, "Edit Source 30").scrollIntoViewIfNeeded();
     await screen.evaluate(() => document.querySelector(".item:last-child")!.scrollIntoView({ block: "end" }));
     const name = screen.locator(".headed", { has: screen.getByRole("heading", { name: "Default" }) });
     // It stands right under the head of the page, with no source between them.
@@ -105,9 +105,9 @@ test("the name of a folder stays in sight over its sources", async ({ reader }) 
     await expect.poll(gap, `${width} px`).toBe(0);
 
     // A source that takes the focus does not lie under it.
-    await button(screen, "Source 12").focus();
+    await button(screen, "Edit Source 12").focus();
     const under = async () => {
-      const [source, over] = await Promise.all([button(screen, "Source 12").boundingBox(), name.boundingBox()]);
+      const [source, over] = await Promise.all([button(screen, "Edit Source 12").boundingBox(), name.boundingBox()]);
       return source!.y - (over!.y + over!.height);
     };
     await expect.poll(under, `${width} px`).toBeGreaterThanOrEqual(0);
@@ -135,7 +135,7 @@ test("a source that the reader picks gets a new title and a new folder", async (
   reader.source("News");
   await page.goto(`${reader.url}/sources`);
 
-  await button(page, "News").click();
+  await button(page, "Edit News").click();
   await page.getByLabel("Title of the source").fill("Daily news");
   await page.keyboard.press("Enter");
   await page.getByLabel("Folder of the source").selectOption({ label: "Photo" });
@@ -148,7 +148,7 @@ test("a press and a word that are under way outlast a change of the source", asy
   const photo = reader.folder("Photo");
   for (const source of [reader.source("News"), reader.source("Photo story", photo)]) reader.tag(source, "Daily");
   await page.goto(`${reader.url}/sources`);
-  await button(page, "News").click();
+  await button(page, "Edit News").click();
   const title = page.getByLabel("Title of the source");
   await title.fill("Daily news");
   // The button is let go after the change of the title has been answered.
@@ -156,7 +156,7 @@ test("a press and a word that are under way outlast a change of the source", asy
   await expect(page.locator(".picked")).toHaveCount(0);
   await expect(under(page, "Default")).toHaveText(["Daily news"]);
 
-  await button(page, "Daily news").click();
+  await button(page, "Edit Daily news").click();
   await button(page, "Daily").click();
   await title.focus();
   await title.evaluate((field: HTMLInputElement) => field.setSelectionRange(99, 99));
@@ -174,7 +174,7 @@ test("the focus stays on the source that the reader changes", async ({ page, rea
     await button(page, name).focus();
     await page.keyboard.press("Enter");
   };
-  await press("News");
+  await press("Edit News");
   await expect(row).toBeFocused();
   await press("Remove");
   await expect(page.locator(".picked")).toBeFocused();
@@ -194,7 +194,7 @@ test("a source goes only when the reader confirms it, and its unseen entries lea
   reader.entries(reader.source("News"), 3);
   await page.goto(`${reader.url}/sources`);
 
-  await button(page, "News").click();
+  await button(page, "Edit News").click();
   await button(page, "Remove").click();
   await expect(page.locator(".item")).toContainText("Remove News? Its unseen entries leave the timeline.");
   await button(page, "Keep").click();
@@ -340,7 +340,7 @@ test("an address that is refused stays in its field", async ({ page, reader }) =
 test("a change that does not reach the server says so beside it", async ({ page, reader }) => {
   reader.source("News");
   await page.goto(`${reader.url}/sources`);
-  await button(page, "News").click();
+  await button(page, "Edit News").click();
 
   await page.route("**/api/sources/*", (route) => route.abort());
   await page.getByLabel("Title of the source").fill("Daily news");

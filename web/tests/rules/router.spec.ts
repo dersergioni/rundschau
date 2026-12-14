@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
-import { follow, parse, timelineAt } from "../../src/router.js";
+import { ALL, follow, parse, queryOf, timelineAt } from "../../src/router.js";
 import { when } from "../../src/time.js";
 
 test("each view has an address", () => {
   const timeline = (folder: number | null, tag: string | null, sought = "") => ({
     view: "timeline",
+    ...ALL,
     folder,
     tag,
     sought,
@@ -14,13 +15,17 @@ test("each view has an address", () => {
   expect(parse("/folder/12", "?tag=Fish%20%26%20Chips")).toEqual(timeline(12, "Fish & Chips"));
   expect(parse("/", "?tag=&q=")).toEqual(timeline(null, null));
   expect(parse("/", "?tag=News&q=C%2B%2B%20")).toEqual(timeline(null, "News", "C++ "));
-  expect(timelineAt(12, "Fish & Chips")).toBe("/folder/12?tag=Fish%20%26%20Chips");
-  expect(timelineAt(12, "News", "C++ ")).toBe("/folder/12?tag=News&q=C%2B%2B%20");
-  expect(timelineAt(null, null, "a")).toBe("/?q=a");
-  expect(timelineAt(null, null)).toBe("/");
+  expect(timelineAt({ ...ALL, folder: 12, tag: "Fish & Chips" })).toBe("/folder/12?tag=Fish%20%26%20Chips");
+  expect(timelineAt({ ...ALL, folder: 12, tag: "News" }, "C++ ")).toBe("/folder/12?tag=News&q=C%2B%2B%20");
+  expect(timelineAt(ALL, "a")).toBe("/?q=a");
+  expect(timelineAt(ALL)).toBe("/");
+  const bbc = { ...ALL, source: 7 };
+  expect(parse("/source/7", "?tag=News&q=sun")).toEqual({ view: "timeline", ...bbc, sought: "sun" });
+  expect(timelineAt(bbc, "sun")).toBe("/source/7?q=sun");
+  expect(queryOf(bbc)).toBe("source=7");
   expect(parse("/bookmarks")).toEqual({ view: "bookmarks" });
   expect(parse("/sources")).toEqual({ view: "sources" });
-  for (const path of ["/search", "/folder/", "/folder/x", "/folder/1/2", "/sources/", "/other"]) {
+  for (const path of ["/search", "/folder/", "/folder/x", "/folder/1/2", "/source/", "/sources/", "/other"]) {
     expect(parse(path), path).toBeNull();
   }
 });
@@ -31,6 +36,9 @@ test("a search goes along from one timeline to another, and to no other view", (
   expect(follow("/sources", all, sources)).toBe("/sources");
   expect(follow("/folder/2", sources, photo)).toBe("/folder/2");
   expect(follow("/folder/2", photo, photo)).toBe("/folder/2");
+  // The name of a source opens all that it has.
+  expect(follow("/source/7", all, parse("/source/7")!)).toBe("/source/7");
+  expect(follow("/", parse("/source/7", "?q=sun")!, parse("/")!)).toBe("/?q=sun");
 });
 
 test("a time is a clock today, a day this year and a date before", () => {

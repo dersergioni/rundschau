@@ -1,51 +1,74 @@
+/** What a timeline holds: all sources or those of a folder, narrowed to a tag when one is given, or one source alone. */
+export type Scope = { folder: number | null; tag: string | null; source: number | null };
+
+/** The scope of the common timeline. */
+export const ALL: Scope = { folder: null, tag: null, source: null };
+
 /**
- * A view of the page. Each has an address of its own. A timeline is the
- * common one or that of a folder. The query of its address has the tag that
- * narrows it, and the words that the reader seeks in it, none when empty.
+ * A view of the page. Each has an address of its own. The query of the
+ * address of a timeline has the tag that narrows it, and the words that the
+ * reader seeks in it, none when empty.
  */
 export type Route =
-  | { view: "timeline"; folder: number | null; tag: string | null; sought: string }
-  | { view: "bookmarks" }
-  | { view: "sources" }
-  | { view: "account" };
+  ({ view: "timeline"; sought: string } & Scope) | { view: "bookmarks" } | { view: "sources" } | { view: "account" };
 
 /** The view at a path, with the query of the address. */
 export function parse(path: string, query = ""): Route | null {
   const asked = new URLSearchParams(query);
   const [tag, sought] = [asked.get("tag") || null, asked.get("q") ?? ""];
-  if (path === "/") return { view: "timeline", folder: null, tag, sought };
+  if (path === "/") return { view: "timeline", ...ALL, tag, sought };
   if (path === "/bookmarks") return { view: "bookmarks" };
   if (path === "/sources") return { view: "sources" };
   if (path === "/account") return { view: "account" };
-  const folder = path.match(/^\/folder\/(\d+)$/);
-  return folder ? { view: "timeline", folder: Number(folder[1]), tag, sought } : null;
+  const [, kind, id] = path.match(/^\/(folder|source)\/(\d+)$/) ?? [];
+  if (kind === "folder") return { view: "timeline", ...ALL, folder: Number(id), tag, sought };
+  if (kind === "source") return { view: "timeline", ...ALL, source: Number(id), sought };
+  return null;
 }
 
 /** The address of a timeline, and of a search in it. */
-export function timelineAt(folder: number | null, tag: string | null, sought = ""): string {
-  const path = folder === null ? "/" : `/folder/${folder}`;
+export function timelineAt({ folder, tag, source }: Scope, sought = ""): string {
+  const path = source !== null ? `/source/${source}` : folder !== null ? `/folder/${folder}` : "/";
   const query = [];
   if (tag !== null) query.push(`tag=${encodeURIComponent(tag)}`);
   if (sought) query.push(`q=${encodeURIComponent(sought)}`);
   return query.length > 0 ? `${path}?${query.join("&")}` : path;
 }
 
+/** The address of the timeline of a source. */
+export const sourceAt = (source: number) => timelineAt({ ...ALL, source });
+
 /** The query by which a call to the server names a timeline. */
-export function queryOf(folder: number | null, tag: string | null): string {
+export function queryOf({ folder, tag, source }: Scope): string {
   const query = new URLSearchParams();
   if (folder !== null) query.set("folder", String(folder));
   if (tag !== null) query.set("tag", tag);
+  if (source !== null) query.set("source", String(source));
   return query.toString();
 }
 
-/** Where a link leads from the view on the screen. A search goes along from one timeline to another. */
+/**
+ * Where a link leads from the view on the screen. A search goes along from
+ * one timeline to another. The name of a source opens all that it has.
+ */
 export function follow(link: string, here: Route | null, to: Route): string {
-  if (here?.view !== "timeline" || to.view !== "timeline") return link;
-  return timelineAt(to.folder, to.tag, here.sought);
+  if (here?.view !== "timeline" || to.view !== "timeline" || to.source !== null) return link;
+  return timelineAt(to, here.sought);
 }
 
-/** What the history keeps with a search that the reader has begun in the timeline before it. */
-const SEARCH = "search";
+/** What the history keeps with the address of a view, for the reader who comes back to it. */
+type Kept = {
+  /** The view is a search that the reader has begun in the timeline before it. */
+  search?: true;
+  /** How far the page was scrolled. */
+  top?: number;
+  /** What the list of the sources was narrowed to. */
+  sifted?: { words: string; folder: string; tag: string };
+};
+
+export const kept = (): Kept => history.state ?? {};
+
+export const keep = (more: Kept) => history.replaceState({ ...kept(), ...more }, "");
 
 /** The ways in which the page itself goes to another address. */
 export type Ways = {
@@ -77,7 +100,12 @@ export function start(show: (route: Route | null, byReader: boolean) => void): W
     if (route === null) return;
     e.preventDefault();
     const to = follow(a.pathname + a.search, parse(location.pathname, location.search), route);
-    if (to !== location.pathname + location.search) history.pushState(null, "", to);
+    if (to !== location.pathname + location.search) {
+      keep({ top: window.scrollY });
+      history.pushState(null, "", to);
+    }
+    // The view that is on the screen already opens as if for the first time.
+    else history.replaceState({ search: kept().search }, "");
     here();
   });
   window.addEventListener("popstate", () => here());
@@ -89,12 +117,12 @@ export function start(show: (route: Route | null, byReader: boolean) => void): W
   return {
     replace,
     enterSearch(path) {
-      history.pushState(SEARCH, "", path);
+      history.pushState({ search: true }, "", path);
       here(false);
     },
     renameSearch: (path) => history.replaceState(history.state, "", path),
     leaveSearch(path) {
-      if (history.state === SEARCH) history.back();
+      if (kept().search) history.back();
       else replace(path);
     },
   };

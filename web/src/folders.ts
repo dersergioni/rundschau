@@ -1,6 +1,6 @@
 import { Folder, patch, post, put, remove } from "./api.js";
 import { button as plainButton, element, groupName, outcome } from "./dom.js";
-import { timelineAt } from "./router.js";
+import { ALL, timelineAt } from "./router.js";
 import { timelineLink } from "./unseen.js";
 
 /** Where the focus goes when the button that was pressed is gone or can do no more. */
@@ -68,7 +68,7 @@ export function startFolders(panel: HTMLElement, changed: () => Promise<void>): 
   /** A link to the timeline of a folder, or to the common one. */
   function link(folder: number | null, name: string): HTMLAnchorElement {
     const a = timelineLink(name, { folder: String(folder ?? "") });
-    a.href = timelineAt(folder, tag);
+    a.href = timelineAt({ ...ALL, folder, tag });
     if (a.pathname === location.pathname) a.setAttribute("aria-current", "page");
     return a;
   }

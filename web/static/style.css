@@ -828,8 +828,24 @@ select {
   color: inherit;
 }
 
+/* The name of the source leads to its timeline. */
+a.source {
+  color: inherit;
+  text-decoration: none;
+}
+
+a.source:hover {
+  text-decoration: underline;
+}
+
 /* A finger gets more of the link than its line. */
 @media (pointer: coarse) {
+  /* Less above, where the headline is. */
+  a.source {
+    margin: -4px -8px -12px;
+    padding: 4px 8px 12px;
+  }
+
   .discussion {
     margin: -12px -8px;
     padding: 12px 8px;
@@ -1159,15 +1175,31 @@ select {
   overflow-wrap: anywhere;
 }
 
-/* The title of a source. A press on it opens the source for a change. */
+/* The title of a source, which leads to its timeline, and the button that opens the source for a change. */
+.named {
+  display: flex;
+  gap: 16px;
+  justify-self: stretch;
+  align-items: start;
+  justify-content: space-between;
+}
+
 .name {
-  min-height: 0;
-  font-size: inherit;
-  font-weight: 400;
+  min-width: 0;
   line-height: 22px;
-  text-align: left;
-  white-space: normal;
+  color: inherit;
+  text-decoration: none;
   overflow-wrap: anywhere;
+}
+
+.name:hover {
+  text-decoration: underline;
+}
+
+.named button {
+  min-height: 22px;
+  font-weight: 400;
+  color: var(--muted);
 }
 
 .item .title {
@@ -1238,9 +1270,14 @@ select {
 }
 
 @media (pointer: coarse) {
-  /* The name of a source has the same room above and below however many lines it takes; with one line it is as high as a button. */
+  /* The name of a source has the same room above and below however many lines it takes; with one line it is as high as its button. */
   .name {
     padding-block: 11px;
+  }
+
+  .named button {
+    min-height: 44px;
+    text-align: right;
   }
 
   .exchange a {

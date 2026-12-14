@@ -1,6 +1,7 @@
 import { Card, put, remove } from "./api.js";
 import { element } from "./dom.js";
 import type { Look } from "./looks.js";
+import { sourceAt } from "./router.js";
 import { when } from "./time.js";
 import { inTurn } from "./turn.js";
 
@@ -46,10 +47,11 @@ function media(card: Card): HTMLElement {
 }
 
 /**
- * An entry in a list: its headline as a link to the article, its source, its
- * time, a link to its discussion when it has one, and its bookmark. In the
- * look "compact" it is a row. In the look "pictures" it is a tile, with its
- * picture or its description above the headline.
+ * An entry in a list: its headline as a link to the article, its source as a
+ * link to the timeline of that source, its time, a link to its discussion
+ * when it has one, and its bookmark. In the look "compact" it is a row. In
+ * the look "pictures" it is a tile, with its picture or its description
+ * above the headline.
  */
 export function cardRow(card: Card, look: Look = "compact"): HTMLLIElement {
   const tile = look === "pictures";
@@ -58,8 +60,10 @@ export function cardRow(card: Card, look: Look = "compact"): HTMLLIElement {
   if (headline instanceof HTMLAnchorElement) outside(headline, card.link!);
   const time = element("time", "", when(card.time));
   time.dateTime = new Date(card.time * 1000).toISOString();
+  const source = element(card.source_id === null ? "span" : "a", "source", card.source);
+  if (source instanceof HTMLAnchorElement) source.href = sourceAt(card.source_id!);
   const meta = element("p", "meta");
-  meta.append(element("span", "source", card.source), " · ", time);
+  meta.append(source, " · ", time);
   if (card.discussion) {
     const discussion = element("a", "discussion", "comments");
     outside(discussion, card.discussion);
@@ -105,4 +109,4 @@ export function cardRow(card: Card, look: Look = "compact"): HTMLLIElement {
 
 /** Where the focus reaches a card: its first control that takes the focus. */
 export const cardFocus = (row: Element | undefined) =>
-  row?.querySelector<HTMLElement>("a.headline, a.discussion, .bookmark") ?? null;
+  row?.querySelector<HTMLElement>("a.headline, a.source, a.discussion, .bookmark") ?? null;

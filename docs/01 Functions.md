@@ -18,7 +18,8 @@ It is not a public service: nobody signs up, and every choice here serves the on
 
 ## Reading
 
-- There are two kinds of view: the common timeline of all sources and the timeline of one folder.
+- There are three kinds of view: the common timeline of all sources, the timeline of one folder and the timeline of one source.
+- The name of a source, on a card and in the list of sources, opens its timeline. The way back of the browser leads to where the reader was.
 - A tag in the side panel narrows the timeline on the screen to the sources that carry it, and the title names both, as "Music · YouTube". From another view it narrows the common timeline. The tag stays while the reader goes from folder to folder, until a second press on it takes it away.
 - The Shorts of YouTube stay out of the timelines until the reader shows them on the page of the sources. The search finds them among the past entries.
 - A timeline shows each entry as a card.
@@ -44,10 +45,10 @@ It is not a public service: nobody signs up, and every choice here serves the on
 
 ## Search
 
-- The field above a timeline searches the headlines of that timeline while the reader types: those of the folder and the tag that are chosen, and in the common timeline those of all sources that the reader has or had. Where the screen has no room for the field, a button opens it.
+- The field above a timeline searches the headlines of that timeline while the reader types: those of the folder and the tag that are chosen or those of the source, and in the common timeline those of all sources that the reader has or had. Where the screen has no room for the field, a button opens it.
 - A headline is found when it has every word of the search, in any form of the word: "выборы" finds "выборов" as well. The last word is found by its beginning, until a space ends it.
 - What is found takes the place of the timeline, the newest first. The entries that wait in the timeline are bright there and the others dimmed. With the field empty, or with the way back of the browser, the timeline opens again at the reading position. A search marks nothing as seen. While the cursor is still in the field, as between two words, the end of the timeline on the screen marks nothing either.
-- The words stay in the field when the reader goes to another folder or tag.
+- The words stay in the field when the reader goes to another folder or tag. The name of a source opens its timeline without them.
 - The past entries are searched as well, the seen ones and those that never were in the timeline, and no entry is ever deleted. A box beside the field leaves them out, on each device separately.
 
 ## Sources
@@ -58,7 +59,7 @@ It is not a public service: nobody signs up, and every choice here serves the on
 - The title of a source comes from its feed, and the reader can change it.
 - The sources leave with their folders and tags as an OPML file, the format in which feed readers pass on their sources, and the sources of such a file come in. Each goes into the folder of its name, which is made when the reader has none, and one outside folders goes into the default folder. A new source keeps the title and the tags that the file gives it, and its entries come with the next round of fetching. A source that the reader has already stays as it is.
 - A field over the list of sources narrows it to those with the typed words in the title, the address or the tags. Beside it a folder can be chosen, and a tag, or the sources without one. Each folder there has its name and the number of its sources over it, and they stay in sight while the reader goes through them.
-- In the list of sources the reader picks a source to change its title, its folder or its tags, or to remove it. A source is removed only after the reader has confirmed it.
+- The button "Edit" beside a source in the list opens it for a change of its title, its folder or its tags, or to remove it. A source is removed only after the reader has confirmed it.
 - Every source is in exactly one folder. A source added without a folder goes into the default folder, which always exists. When a folder is removed, its sources move to the default folder.
 - The button "Edit" beside the folders in the side panel lets the reader create, rename and remove them and put them in an order of the reader's own. A new folder comes last. A folder is removed only after the reader has confirmed it. The changing ends with "Done", or when the reader goes to another view.
 - A source can carry any number of tags, names that cross the folders. The picked source shows every tag of the reader as a switch, and a field gives it a new one. A tag is there while a source carries it.
@@ -92,7 +93,6 @@ It is not a public service: nobody signs up, and every choice here serves the on
 - A paywall mark, which the reader gives a source by hand and the cards of the source show
 - Hide rules, each of which keeps out the entries whose headline contains a given word
 - One card for the entries of several sources about the same event
-- The timeline of one source
 
 ## Open questions
 

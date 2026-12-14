@@ -1,12 +1,12 @@
 import { showAccount } from "./account.js";
-import { Folder, ask, renewPage } from "./api.js";
+import { Folder, Refused, ask, renewPage } from "./api.js";
 import { showBookmarks } from "./bookmarks.js";
 import { element } from "./dom.js";
 import { startFolders } from "./folders.js";
 import { FoundView, showFound } from "./found.js";
 import { keepLooksOf, startLooks } from "./looks.js";
 import { startPanel } from "./panel.js";
-import { Route, start, timelineAt } from "./router.js";
+import { ALL, Route, start, timelineAt } from "./router.js";
 import { startSearch } from "./search.js";
 import { showSources } from "./sources.js";
 import { showTags } from "./tags.js";
@@ -33,6 +33,12 @@ export type Frame = {
 
 const part = (id: string) => document.getElementById(id)!;
 
+/** For a call that the server may refuse because what it asks for is gone. */
+function nullWhenRefused(e: unknown): null {
+  if (e instanceof Refused) return null;
+  throw e;
+}
+
 /** Fills what stays on the page whatever the view, and shows the view of the address. */
 export function startShell(): void {
   const [side, bar, tools, main] = ["side", "bar", "tools", "main"].map(part);
@@ -41,6 +47,8 @@ export function startShell(): void {
 
   let folders: Folder[] = [];
   let tags: string[] = [];
+  // The title of the source whose timeline is on the screen, empty until the server has told it.
+  let sourceTitle = "";
   // Aborted when the folders are asked for again.
   let asking = new AbortController();
   let route: Route | null = null;
@@ -82,7 +90,7 @@ export function startShell(): void {
   function seek(): void {
     if (route?.view !== "timeline") return;
     const sought = search.sought();
-    const address = timelineAt(route.folder, route.tag, sought.words);
+    const address = timelineAt(route, sought.words);
     if (!sought.words) return go.leaveSearch(address);
     if (!found) return go.enterSearch(address);
     route.sought = sought.words;
@@ -99,7 +107,7 @@ export function startShell(): void {
 
   const recount = startUnseen(
     side,
-    () => (route?.view === "timeline" ? route : { folder: null, tag: null }),
+    () => (route?.view === "timeline" ? route : ALL),
     (left) => timeline?.counted(left),
   );
   const folderColumn = startFolders(part("folders"), reloadFolders);
@@ -114,14 +122,15 @@ export function startShell(): void {
 
     let name = "";
     if (route?.view === "timeline") {
-      const shown = route.folder;
-      name = shown === null ? "All" : (folders.find((f) => f.id === shown)?.name ?? "");
-      if (name && route.tag !== null) name += ` · ${route.tag}`;
+      const shown = route;
+      if (shown.source !== null) name = sourceTitle;
+      else name = shown.folder === null ? "All" : (folders.find((f) => f.id === shown.folder)?.name ?? "");
+      if (name && shown.tag !== null) name += ` · ${shown.tag}`;
     } else if (route) name = { sources: "Sources", bookmarks: "Bookmarks", account: "Account" }[route.view];
     part("title").textContent = name;
     part("here").textContent = name;
     if (route?.view === "timeline") {
-      const common = route.folder === null && route.tag === null;
+      const common = timelineAt(route) === timelineAt(ALL);
       document.title = !common && name ? name : "rundschau";
     } else document.title = route ? `${name} - rundschau` : "rundschau";
   }
@@ -130,24 +139,33 @@ export function startShell(): void {
     recount();
     asking.abort();
     asking = new AbortController();
+    const { signal } = asking;
+    const source = route?.view === "timeline" ? route.source : null;
+    // Null for a source that is gone.
+    let titled: { title: string } | null = null;
     try {
-      [folders, tags] = await Promise.all([
-        ask<Folder[]>("/api/folders", asking.signal),
-        ask<string[]>("/api/tags", asking.signal),
+      [folders, tags, titled] = await Promise.all([
+        ask<Folder[]>("/api/folders", signal),
+        ask<string[]>("/api/tags", signal),
+        source === null ? null : ask<{ title: string }>(`/api/sources/${source}`, signal).catch(nullWhenRefused),
       ]);
     } catch {
       // A later call asks on.
       return;
     }
     keepLooksOf(folders.map((f) => f.id));
+    sourceTitle = titled?.title ?? "";
     draw();
-    // A folder that is gone gives its place to the common timeline, and a
-    // tag that no source carries any more stops narrowing.
+    // A folder or a source that is gone gives its place to the common
+    // timeline, and a tag that no source carries any more stops narrowing.
     if (route?.view !== "timeline" || folders.length === 0) return;
     const shown = route;
-    const folder = folders.some((f) => f.id === shown.folder) ? shown.folder : null;
-    const tag = shown.tag !== null && tags.includes(shown.tag) ? shown.tag : null;
-    if (folder !== shown.folder || tag !== shown.tag) go.replace(timelineAt(folder, tag, shown.sought));
+    const there = {
+      folder: folders.some((f) => f.id === shown.folder) ? shown.folder : null,
+      tag: shown.tag !== null && tags.includes(shown.tag) ? shown.tag : null,
+      source: titled && shown.source,
+    };
+    if (timelineAt(there) !== timelineAt(shown)) go.replace(timelineAt(there, shown.sought));
   }
 
   /** Shows the view. The side panel closes when the reader has gone there, and stays when the page has. */
@@ -157,6 +175,7 @@ export function startShell(): void {
     route = to;
     foldersChanged = () => {};
     timeline = found = null;
+    sourceTitle = "";
     if (byReader) open(false);
     main.replaceChildren();
     tools.replaceChildren();
@@ -173,9 +192,9 @@ export function startShell(): void {
     else if (to.view === "bookmarks") showBookmarks(frame);
     else if (to.view === "account") showAccount(frame);
     else if (to.sought) {
-      found = showFound(to.folder, to.tag, frame);
+      found = showFound(to, frame);
       found.seek(search.sought());
-    } else timeline = showTimeline(to.folder, to.tag, frame);
+    } else timeline = showTimeline(to, frame);
   }
 
   // A page that the server has replaced is loaded again when the reader
