@@ -623,16 +623,8 @@ select {
   }
 }
 
-/* A narrow screen has room for the links in columns, so that the panel needs less scrolling. */
+/* The panel over the page has room for the pages in one line, which leaves more of the screen to the folders. */
 @media (max-width: 729.98px) {
-  #menu nav {
-    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  }
-
-  #folders > nav:first-child {
-    display: block;
-  }
-
   #menu .foot nav {
     display: flex;
     justify-content: space-between;

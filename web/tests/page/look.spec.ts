@@ -36,23 +36,25 @@ test("a wide screen has the folders at the side, a narrow one behind the menu", 
   await expect(page.locator(".card")).toHaveCount(3);
 });
 
-test("on a phone the panel has the folders side by side and holds everything without scrolling", async ({ reader }) => {
-  for (const name of ["Dev", "Life", "Music", "Music making", "Photo", "Science", "Tech", "Work", "World"]) {
-    reader.tag(reader.source(`${name} news`, reader.folder(name)), "Daily");
-  }
+test("on a phone a long folder name takes more lines, and its number stays at the edge", async ({ reader }) => {
+  const long = "Photography, exhibitions and everything about old cameras";
+  reader.entries(reader.source("Pictures", reader.folder(long)), 30);
+  reader.entries(reader.source("Songs", reader.folder("Music")), 5);
   const phone = await reader.device({ viewport: { width: 393, height: 690 }, hasTouch: true });
   await phone.goto(reader.url);
   await phone.getByRole("button", { name: "menu" }).tap();
-  const box = async (name: string) => (await phone.getByRole("link", { name, exact: true }).boundingBox())!;
-  const [first, second, third] = [await box("Default"), await box("Dev"), await box("Life")];
-  expect(second.y).toBe(first.y);
-  expect(second.x).toBeGreaterThan(first.x + first.width - 1);
-  expect(third.x).toBe(first.x);
-  expect(third.y).toBeGreaterThan(first.y);
-  // The common timeline takes a line of its own.
-  expect((await box("All")).width).toBeGreaterThan(2 * first.width);
-  expect(await phone.locator("#menu").evaluate((menu) => menu.scrollHeight - menu.clientHeight)).toBe(0);
-  await expect(phone.getByText(/^Version/)).toBeInViewport({ ratio: 1 });
+  const link = (name: string) => phone.locator("#menu a").filter({ hasText: name });
+  await expect(link(long).locator(".count")).toHaveText("30");
+  const [tall, short] = [(await link(long).boundingBox())!, (await link("Music").boundingBox())!];
+  expect(tall.height).toBeGreaterThan(short.height);
+  expect(short.y).toBeGreaterThanOrEqual(tall.y + tall.height);
+  const edge = (name: string) =>
+    link(name)
+      .locator(".count")
+      .evaluate((count) => count.getBoundingClientRect().right);
+  expect(await edge(long)).toBe(await edge("Music"));
+  // The pages share one line.
+  expect((await link("Account").boundingBox())!.y).toBe((await link("Bookmarks").boundingBox())!.y);
 });
 
 test("the reader hides the side panel and brings it back, and the row above stays as it is", async ({
