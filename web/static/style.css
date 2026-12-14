@@ -824,18 +824,17 @@ select {
   overflow-wrap: anywhere;
 }
 
-.discussion {
+/* Links that stand in every row, so the line under them is fainter than their words. */
+.meta a,
+.name {
   color: inherit;
+  text-decoration-color: var(--line);
+  text-underline-offset: 3px;
 }
 
-/* The name of the source leads to its timeline. */
-a.source {
-  color: inherit;
-  text-decoration: none;
-}
-
-a.source:hover {
-  text-decoration: underline;
+.meta a:hover,
+.name:hover {
+  text-decoration-color: currentcolor;
 }
 
 /* A finger gets more of the link than its line. */
@@ -1187,13 +1186,7 @@ a.source:hover {
 .name {
   min-width: 0;
   line-height: 22px;
-  color: inherit;
-  text-decoration: none;
   overflow-wrap: anywhere;
-}
-
-.name:hover {
-  text-decoration: underline;
 }
 
 .named button {
