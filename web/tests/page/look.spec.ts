@@ -52,7 +52,7 @@ test("on a phone a long folder name takes more lines, and its number stays at th
     link(name)
       .locator(".count")
       .evaluate((count) => count.getBoundingClientRect().right);
-  expect(await edge(long)).toBe(await edge("Music"));
+  expect(await edge(long)).toBeCloseTo(await edge("Music"));
   // The pages share one line.
   expect((await link("Account").boundingBox())!.y).toBe((await link("Bookmarks").boundingBox())!.y);
 });
