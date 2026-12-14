@@ -5,7 +5,7 @@ How rundschau is built. What it does for the reader is in `01 Functions.md`.
 ## Principles
 
 - The server is one program, and all its data is one SQLite file. Copying that file after the server has stopped moves or backs up everything. After a crash the newest changes wait in the file beside it whose name ends in `-wal`, until the server starts and stops once more. The pictures of the entries lie in a folder beside it, which can be deleted at any time: the server downloads a missing picture again.
-- Everything that the reader marks or sets lives on the server, so every device shows the same. The exception is what belongs to a screen: the theme, the hidden side panel, the looks of the timelines and whether a search covers the past entries, which each browser keeps for itself.
+- Everything that the reader marks or sets lives on the server, so every device shows the same. The exception is what belongs to a screen: the theme, the hidden side panel, the unfolded folders, the looks of the timelines and whether a search covers the past entries, which each browser keeps for itself.
 - The feeds and their entries are common to the readers. Everything else belongs to one reader: the sources, the folders, the timeline with its marks and the bookmarks. A reader reaches nothing of another, and the server answers only a device that is signed in.
 - The server never decides what is worth reading. It orders entries by time and by nothing else.
 - Nothing becomes seen without the reader. An entry is marked by the reader's scrolling, by the end of the timeline on the screen or by the "skip to newest" button, and by nothing else.

@@ -8,7 +8,10 @@ const LOOK_EVERY = 15_000;
 let unseen: Unseen = { all: 0, folders: {}, tags: {}, sources: {} };
 
 /** A link of the side panel to a timeline, with the number of the unseen entries that wait there. The common timeline is the folder without an id. */
-export function timelineLink(name: string, to: { folder: string } | { tag: string }): HTMLAnchorElement {
+export function timelineLink(
+  name: string,
+  to: { folder: string } | { source: string } | { tag: string },
+): HTMLAnchorElement {
   const a = element("a");
   Object.assign(a.dataset, to);
   a.append(element("span", "view", name), element("span", "count"));
@@ -17,8 +20,9 @@ export function timelineLink(name: string, to: { folder: string } | { tag: strin
 }
 
 function tell(a: HTMLAnchorElement): void {
-  const { folder, tag } = a.dataset;
-  const count = tag !== undefined ? unseen.tags[tag] : folder ? unseen.folders[folder] : unseen.all;
+  const { folder, source, tag } = a.dataset;
+  const id = (named: string | undefined) => (named ? Number(named) : null);
+  const count = waitingIn({ folder: id(folder), source: id(source), tag: tag ?? null });
   a.querySelector(".count")!.textContent = count ? String(count) : "";
   const name = a.querySelector(".view")!.textContent;
   a.ariaLabel = count ? `${name}, ${count} unseen` : name;

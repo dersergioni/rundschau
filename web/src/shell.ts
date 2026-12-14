@@ -1,5 +1,5 @@
 import { showAccount } from "./account.js";
-import { Folder, Refused, ask, renewPage } from "./api.js";
+import { Panel, ask, renewPage } from "./api.js";
 import { showBookmarks } from "./bookmarks.js";
 import { element } from "./dom.js";
 import { startFolders } from "./folders.js";
@@ -33,22 +33,13 @@ export type Frame = {
 
 const part = (id: string) => document.getElementById(id)!;
 
-/** For a call that the server may refuse because what it asks for is gone. */
-function nullWhenRefused(e: unknown): null {
-  if (e instanceof Refused) return null;
-  throw e;
-}
-
 /** Fills what stays on the page whatever the view, and shows the view of the address. */
 export function startShell(): void {
   const [side, bar, tools, main] = ["side", "bar", "tools", "main"].map(part);
   const menuButton = part("menu-button");
   startTheme(part("theme") as HTMLButtonElement);
 
-  let folders: Folder[] = [];
-  let tags: string[] = [];
-  // The title of the source whose timeline is on the screen, empty until the server has told it.
-  let sourceTitle = "";
+  let { folders, sources, tags }: Panel = { folders: [], sources: [], tags: [] };
   // Aborted when the folders are asked for again.
   let asking = new AbortController();
   let route: Route | null = null;
@@ -113,7 +104,7 @@ export function startShell(): void {
   const folderColumn = startFolders(part("folders"), reloadFolders);
 
   function draw(): void {
-    folderColumn.show(folders, route?.view === "timeline" ? route.tag : null);
+    folderColumn.show(folders, sources, route?.view === "timeline" ? route.tag : null);
     showTags(part("tags"), tags, route);
     for (const a of side.querySelectorAll<HTMLAnchorElement>(".foot a")) {
       if (a.pathname === location.pathname) a.setAttribute("aria-current", "page");
@@ -123,7 +114,7 @@ export function startShell(): void {
     let name = "";
     if (route?.view === "timeline") {
       const shown = route;
-      if (shown.source !== null) name = sourceTitle;
+      if (shown.source !== null) name = sources.find((s) => s.id === shown.source)?.title ?? "";
       else name = shown.folder === null ? "All" : (folders.find((f) => f.id === shown.folder)?.name ?? "");
       if (name && shown.tag !== null) name += ` · ${shown.tag}`;
     } else if (route) name = { sources: "Sources", bookmarks: "Bookmarks", account: "Account" }[route.view];
@@ -140,21 +131,13 @@ export function startShell(): void {
     asking.abort();
     asking = new AbortController();
     const { signal } = asking;
-    const source = route?.view === "timeline" ? route.source : null;
-    // Null for a source that is gone.
-    let titled: { title: string } | null = null;
     try {
-      [folders, tags, titled] = await Promise.all([
-        ask<Folder[]>("/api/folders", signal),
-        ask<string[]>("/api/tags", signal),
-        source === null ? null : ask<{ title: string }>(`/api/sources/${source}`, signal).catch(nullWhenRefused),
-      ]);
+      ({ folders, sources, tags } = await ask<Panel>("/api/panel", signal));
     } catch {
       // A later call asks on.
       return;
     }
     keepLooksOf(folders.map((f) => f.id));
-    sourceTitle = titled?.title ?? "";
     draw();
     // A folder or a source that is gone gives its place to the common
     // timeline, and a tag that no source carries any more stops narrowing.
@@ -163,7 +146,7 @@ export function startShell(): void {
     const there = {
       folder: folders.some((f) => f.id === shown.folder) ? shown.folder : null,
       tag: shown.tag !== null && tags.includes(shown.tag) ? shown.tag : null,
-      source: titled && shown.source,
+      source: sources.some((s) => s.id === shown.source) ? shown.source : null,
     };
     if (timelineAt(there) !== timelineAt(shown)) go.replace(timelineAt(there, shown.sought));
   }
@@ -175,7 +158,6 @@ export function startShell(): void {
     route = to;
     foldersChanged = () => {};
     timeline = found = null;
-    sourceTitle = "";
     if (byReader) open(false);
     main.replaceChildren();
     tools.replaceChildren();

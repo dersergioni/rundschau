@@ -317,6 +317,7 @@ select {
 /* The common timeline, the folders, the tags and the pages are groups: the room between them is wider than between their links. */
 #menu nav {
   display: grid;
+  grid-template-columns: 100%;
   gap: 2px;
 }
 
@@ -421,6 +422,66 @@ select {
   display: flex;
   gap: 8px;
   justify-content: space-between;
+}
+
+/* The sign of a folder stands where the words of the other links begin, on the ground of the link, and turns down when the folder is unfolded. */
+.folder {
+  position: relative;
+}
+
+#menu :is(.folder, .leaves) a {
+  padding-left: 28px;
+}
+
+.unfold {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  width: 28px;
+  min-width: 0;
+  height: 32px;
+  min-height: 0;
+  padding-left: 10px;
+  color: var(--muted);
+}
+
+.unfold svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+
+.unfold[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+  transform-origin: 3px 7px;
+}
+
+.folder:has(a[aria-current]) .unfold {
+  color: var(--bg);
+}
+
+.leaves {
+  display: grid;
+  grid-template-columns: 100%;
+  gap: 2px;
+}
+
+.leaves:empty {
+  display: none;
+}
+
+.leaves a {
+  font-size: 14px;
+  line-height: 24px;
+}
+
+.leaves .view {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .count {
@@ -672,6 +733,14 @@ select {
   #menu a,
   .pick {
     padding-block: 10px;
+  }
+
+  /* A finger has the whole width from the edge of the screen to the name. */
+  .unfold {
+    left: -16px;
+    width: 44px;
+    height: 44px;
+    padding-left: 26px;
   }
 }
 

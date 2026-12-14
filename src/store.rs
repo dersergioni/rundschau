@@ -224,6 +224,14 @@ pub struct Unseen {
     pub sources: BTreeMap<i64, i64>,
 }
 
+/// What the side panel has of a source.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Titled {
+    pub id: i64,
+    pub title: String,
+    pub folder_id: i64,
+}
+
 #[derive(Serialize)]
 pub struct Source {
     pub id: i64,
@@ -829,16 +837,22 @@ impl Store {
         Ok(sources)
     }
 
-    /// The title of a source that the reader has now.
-    pub fn source_title(&self, reader: i64, id: i64) -> Result<String> {
-        self.conn
-            .query_row(
-                "SELECT title FROM source WHERE reader_id = ?1 AND id = ?2 AND removed = 0",
-                [reader, id],
-                |r| r.get(0),
-            )
-            .optional()?
-            .ok_or(Error::NotFound)
+    /// The sources by their names, in the order of `sources`.
+    pub fn titles(&self, reader: i64) -> Result<Vec<Titled>> {
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT id, title, folder_id FROM source
+                 WHERE reader_id = ?1 AND removed = 0 ORDER BY title COLLATE NOCASE",
+            )?
+            .query_map([reader], |r| {
+                Ok(Titled {
+                    id: r.get(0)?,
+                    title: r.get(1)?,
+                    folder_id: r.get(2)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?)
     }
 
     /// The tags that the reader's sources carry, in the order of their names.
@@ -1952,9 +1966,8 @@ mod tests {
         assert!(s.search(ME, a, &sought, true, None).unwrap().0.is_empty());
 
         // A removed source has no timeline to go to, and its entries say so.
-        s.source_title(ME, 2).unwrap();
         s.remove_source(ME, 2).unwrap();
-        assert!(matches!(s.source_title(ME, 2), Err(Error::NotFound)));
+        assert!(s.titles(ME).unwrap().iter().all(|s| s.id != 2));
         let (cards, _) = s.search(ME, ALL, &sought, true, None).unwrap();
         assert_eq!(cards[0].source_id, None);
     }

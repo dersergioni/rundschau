@@ -165,3 +165,90 @@ test("a folder link that is followed from the keyboard keeps the focus", async (
   await expect(menu).toHaveAttribute("aria-expanded", "false");
   await expect(menu).toBeFocused();
 });
+
+/** The button that shows the sources of a folder, and the links to them, each with the number of its unseen entries. */
+const unfold = (page: Page, folder: string) => button(page, `Sources of ${folder}`);
+const leaves = (page: Page) =>
+  page.locator("#folders .leaves a").evaluateAll((links) =>
+    links.map((a) =>
+      [...a.children]
+        .map((part) => part.textContent)
+        .join(" ")
+        .trim(),
+    ),
+  );
+
+test("a folder unfolds into its sources, each with its number, and stays so", async ({ page, reader }) => {
+  const photo = reader.folder("Photo");
+  reader.entries(reader.source("lens tests", photo), 3, 1);
+  const album = reader.source("Album of the day", photo);
+  reader.entries(album, 30);
+  reader.source("Quiet blog", photo);
+  reader.entries(reader.source("News", reader.folder("World")), 2);
+  await page.goto(reader.url);
+  await expect(column(page)).toHaveText(["All", "Default", "Photo", "World"]);
+  // A folder without sources has nothing to unfold.
+  await expect(unfold(page, "Default")).toHaveCount(0);
+  await expect(unfold(page, "Photo")).toHaveAttribute("aria-expanded", "false");
+
+  await unfold(page, "Photo").click();
+  await expect(page).toHaveURL(`${reader.url}/`);
+  await expect.poll(() => leaves(page)).toEqual(["Album of the day 30", "lens tests 2", "Quiet blog"]);
+  await page.getByRole("link", { name: "Album of the day, 30 unseen" }).click();
+  await expect(page).toHaveURL(`${reader.url}/source/${album}`);
+  await expect(page.locator("#title")).toHaveText("Album of the day");
+  await expect(page.locator("#side a[aria-current]")).toHaveText(/^Album of the day/);
+  await page.getByRole("button", { name: "Skip to newest" }).click();
+  await expect.poll(() => leaves(page)).toEqual(["Album of the day", "lens tests 2", "Quiet blog"]);
+
+  await page.reload();
+  await expect.poll(() => leaves(page)).toEqual(["Album of the day", "lens tests 2", "Quiet blog"]);
+  await unfold(page, "Photo").click();
+  await expect(page.locator("#folders .leaves a")).toHaveCount(0);
+  await page.reload();
+  await expect(unfold(page, "Photo")).toHaveAttribute("aria-expanded", "false");
+});
+
+test("the button that unfolds a folder keeps the focus, and a new folder starts folded", async ({ page, reader }) => {
+  const photo = reader.folder("Photo");
+  reader.source("Album", photo);
+  await page.goto(reader.url);
+  await unfold(page, "Photo").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#folders .leaves a")).toHaveText(["Album"]);
+  const answered = page.waitForResponse(`${reader.url}/api/panel`);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await answered;
+  await expect(unfold(page, "Photo")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#folders .leaves a")).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#folders .leaves a")).toHaveCount(1);
+
+  const other = (await reader.device()).request;
+  await other.delete(`${reader.url}/api/folders/${photo}`);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(unfold(page, "Photo")).toHaveCount(0);
+  // The new folder has the id of the one that is gone.
+  expect(reader.folder("Music")).toBe(photo);
+  reader.source("Guitar", photo);
+  await page.reload();
+  await expect(unfold(page, "Music")).toHaveAttribute("aria-expanded", "false");
+});
+
+test("on a phone the menu stays while a folder unfolds, and a long name takes one line", async ({ reader }) => {
+  const page = await reader.device({ viewport: { width: 393, height: 760 }, hasTouch: true });
+  const photo = reader.folder("Photo");
+  const long = reader.source("The long story of the photographs that were never developed", photo);
+  reader.entries(long, 3);
+  await page.goto(reader.url);
+  await page.locator("#menu-button").tap();
+  await unfold(page, "Photo").tap();
+  const leaf = page.locator("#folders .leaves a");
+  await expect(leaf).toBeVisible();
+  const [folder, source] = [await page.locator("#folders .folder a").last().boundingBox(), await leaf.boundingBox()];
+  expect(source).toMatchObject({ x: folder!.x, width: folder!.width, height: folder!.height });
+  await leaf.tap();
+  await expect(page).toHaveURL(`${reader.url}/source/${long}`);
+  await expect(leaf).toBeHidden();
+});

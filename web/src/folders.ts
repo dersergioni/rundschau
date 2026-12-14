@@ -1,7 +1,22 @@
-import { Folder, patch, post, put, remove } from "./api.js";
+import { Folder, Panel, patch, post, put, remove } from "./api.js";
 import { button as plainButton, element, groupName, outcome } from "./dom.js";
-import { ALL, timelineAt } from "./router.js";
+import { ALL, sourceAt, timelineAt } from "./router.js";
 import { timelineLink } from "./unseen.js";
+
+const UNFOLD = `<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M1 2.5 5.5 7 1 11.5" /></svg>`;
+
+/** The ids of the folders that show their sources. The browser keeps them, so each device has its own. */
+function unfolded(): number[] {
+  try {
+    const kept = JSON.parse(localStorage.getItem("unfolded") ?? "[]");
+    if (Array.isArray(kept)) return kept;
+  } catch {
+    // What is kept is not what this page has written.
+  }
+  return [];
+}
+
+const keepUnfolded = (ids: number[]) => localStorage.setItem("unfolded", JSON.stringify(ids));
 
 /** Where the focus goes when the button that was pressed is gone or can do no more. */
 const NEXT: Record<string, string> = {
@@ -15,19 +30,21 @@ const NEXT: Record<string, string> = {
 
 export type FolderColumn = {
   /** Draws the folders as they are now. Their links keep the tag that narrows the timeline on the screen. */
-  show(folders: Folder[], tag: string | null): void;
+  show(folders: Folder[], sources: Panel["sources"], tag: string | null): void;
   /** Ends the changing of the folders, as "Done" does. The next `show` draws the column so. */
   endEditing(): void;
 };
 
 /**
  * The column of folders in the side panel. The reader opens a folder from it,
- * or changes the folders: their names, their order, and which of them there are.
+ * or one of its sources when the folder is unfolded, or changes the folders:
+ * their names, their order, and which of them there are.
  *
  * `changed` loads the folders again and ends in a call of `show`.
  */
 export function startFolders(panel: HTMLElement, changed: () => Promise<void>): FolderColumn {
   let folders: Folder[] = [];
+  let sources: Panel["sources"] = [];
   let tag: string | null = null;
   let editing = false;
   // The folder that shows its name as a field, with the buttons that move and remove it.
@@ -73,6 +90,41 @@ export function startFolders(panel: HTMLElement, changed: () => Promise<void>): 
     return a;
   }
 
+  /** The link to a folder, and under it the links to its sources while it is unfolded. */
+  function branch(f: Folder): HTMLElement[] {
+    const row = element("div", "folder");
+    row.append(link(f.id, f.name));
+    const own = sources.filter((s) => s.folder_id === f.id);
+    if (own.length === 0) return [row];
+
+    const leaves = element("div", "leaves");
+    const unfold = element("button", "unfold");
+    unfold.type = "button";
+    unfold.innerHTML = UNFOLD;
+    unfold.ariaLabel = `Sources of ${f.name}`;
+    const show = (open: boolean) => {
+      unfold.ariaExpanded = String(open);
+      leaves.replaceChildren(...(open ? own.map(leaf) : []));
+    };
+    unfold.onclick = () => {
+      const open = unfold.ariaExpanded !== "true";
+      keepUnfolded(open ? [...unfolded(), f.id] : unfolded().filter((id) => id !== f.id));
+      show(open);
+    };
+    show(unfolded().includes(f.id));
+    row.prepend(unfold);
+    return [row, leaves];
+  }
+
+  /** The link to a source takes one line, and a name that is cut there is told in full under the pointer. */
+  function leaf(s: Panel["sources"][number]): HTMLAnchorElement {
+    const a = timelineLink(s.title, { source: String(s.id) });
+    a.href = sourceAt(s.id);
+    a.title = s.title;
+    if (a.pathname === location.pathname) a.setAttribute("aria-current", "page");
+    return a;
+  }
+
   function links(): HTMLElement[] {
     const edit = button("Edit", () => {
       editing = true;
@@ -81,7 +133,7 @@ export function startFolders(panel: HTMLElement, changed: () => Promise<void>): 
     edit.setAttribute("aria-label", "Edit folders");
     const nav = element("nav");
     nav.setAttribute("aria-label", "Folders");
-    nav.append(...folders.map((f) => link(f.id, f.name)));
+    nav.append(...folders.flatMap(branch));
     return [groupName("Folders", edit), nav];
   }
 
@@ -196,14 +248,15 @@ export function startFolders(panel: HTMLElement, changed: () => Promise<void>): 
   function draw(): void {
     const focused = document.activeElement;
     const kept = focused instanceof HTMLAnchorElement && panel.contains(focused) ? focused.pathname : null;
-    const word =
-      pressed || (focused instanceof HTMLButtonElement && panel.contains(focused) ? focused.textContent : "");
+    // A button with a sign has no word, and is known by its label.
+    const wordOf = (b: HTMLButtonElement) => b.textContent || b.ariaLabel;
+    const word = pressed || (focused instanceof HTMLButtonElement && panel.contains(focused) ? wordOf(focused)! : "");
     const common = element("nav");
     common.setAttribute("aria-label", "All folders");
     common.append(link(null, "All"));
     panel.replaceChildren(common, ...(editing ? editor() : links()));
     const buttons = [...panel.querySelectorAll("button")].filter((b) => !b.disabled);
-    const named = (text: string) => buttons.find((b) => b.textContent === text);
+    const named = (text: string) => buttons.find((b) => wordOf(b) === text);
     (named(word) ?? named(NEXT[word]))?.focus();
     for (const a of panel.querySelectorAll("a")) {
       if (a.pathname === kept) a.focus();
@@ -212,14 +265,18 @@ export function startFolders(panel: HTMLElement, changed: () => Promise<void>): 
   }
 
   return {
-    show(now, narrowedBy) {
+    show(now, theirs, narrowedBy) {
       // While the reader changes the folders, the column is drawn only for
       // news about them, and the new name of the picked one is none: a press
       // or a word that is under way would be lost.
       const others = (of: Folder[]) => of.map((f) => (f.id === picked ? f.id : `${f.id} ${f.name}`)).join("\n");
       const same = editing && others(now) === others(folders);
       folders = now;
+      sources = theirs;
       tag = narrowedBy;
+      // A new folder with the id of one that is gone starts folded.
+      const there = unfolded().filter((id) => now.some((f) => f.id === id));
+      if (now.length > 0 && there.length < unfolded().length) keepUnfolded(there);
       if (!same) draw();
     },
     endEditing,

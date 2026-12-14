@@ -17,7 +17,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::find::{self, Found};
 use crate::picture::Missing;
-use crate::store::{self, Added, Card, Folder, Picture, Session, Source, Unseen, Validators, View};
+use crate::store::{
+    self, Added, Card, Folder, Picture, Session, Source, Titled, Unseen, Validators, View,
+};
 use crate::text::NAME_CHARS;
 use crate::{App, feed, fetch, now, opml, words};
 
@@ -46,17 +48,17 @@ pub fn router(app: Arc<App>) -> Router {
             "/api/entries/{id}/bookmark",
             put(bookmark).delete(unbookmark),
         )
+        .route("/api/panel", get(panel))
         .route("/api/sources", get(sources).post(add_source))
-        .route("/api/tags", get(tags))
         .route("/api/shorts", put(show_shorts))
         .route("/api/find-feeds", post(find_feeds))
         .route("/api/opml", get(export).post(import))
         .route(
             "/api/sources/{id}",
-            get(source).patch(change_source).delete(remove_source),
+            patch(change_source).delete(remove_source),
         )
         .route("/api/sources/{id}/tags", put(tag_source))
-        .route("/api/folders", get(folders).post(add_folder))
+        .route("/api/folders", post(add_folder))
         .route(
             "/api/folders/{id}",
             patch(rename_folder).delete(remove_folder),
@@ -601,21 +603,6 @@ async fn sources(State(app): Shared, me: Session) -> Reply<Sources> {
     Ok(Json(sources.await?))
 }
 
-#[derive(Serialize)]
-struct Titled {
-    title: String,
-}
-
-/// What the page that shows the timeline of a source tells of it.
-async fn source(State(app): Shared, me: Session, Path(id): Path<i64>) -> Reply<Titled> {
-    let title = app
-        .store
-        .run(move |store| store.source_title(me.reader, id));
-    Ok(Json(Titled {
-        title: title.await?,
-    }))
-}
-
 #[derive(Deserialize)]
 struct NewSource {
     feed_url: String,
@@ -736,12 +723,6 @@ async fn show_shorts(State(app): Shared, me: Session, Json(to): Json<Shorts>) ->
     )
 }
 
-async fn tags(State(app): Shared, me: Session) -> Reply<Vec<String>> {
-    Ok(Json(
-        app.store.run(move |store| store.tags(me.reader)).await?,
-    ))
-}
-
 async fn remove_source(State(app): Shared, me: Session, Path(id): Path<i64>) -> Done {
     done(
         app.store
@@ -816,10 +797,23 @@ async fn import(State(app): Shared, me: Session, file: Bytes) -> Reply<Imported>
     }))
 }
 
-async fn folders(State(app): Shared, me: Session) -> Reply<Vec<Folder>> {
-    Ok(Json(
-        app.store.run(move |store| store.folders(me.reader)).await?,
-    ))
+#[derive(Serialize)]
+struct Panel {
+    folders: Vec<Folder>,
+    sources: Vec<Titled>,
+    tags: Vec<String>,
+}
+
+/// What the side panel of the page leads to.
+async fn panel(State(app): Shared, me: Session) -> Reply<Panel> {
+    let panel = app.store.run(move |store| {
+        Ok(Panel {
+            folders: store.folders(me.reader)?,
+            sources: store.titles(me.reader)?,
+            tags: store.tags(me.reader)?,
+        })
+    });
+    Ok(Json(panel.await?))
 }
 
 #[derive(Deserialize)]
@@ -1058,8 +1052,8 @@ mod tests {
         assert_eq!(tag("Old", false).await.0, 204);
         let listed = call(Method::GET, sources.clone(), Value::Null).await.1;
         assert_eq!(listed["sources"][0]["tags"], json!(["News", "Video"]));
-        let tags = call(Method::GET, format!("{api}/api/tags"), Value::Null).await;
-        assert_eq!(tags.1, json!(["News", "Video"]));
+        let panel = call(Method::GET, format!("{api}/api/panel"), Value::Null).await;
+        assert_eq!(panel.1["tags"], json!(["News", "Video"]));
 
         let narrowed = format!("{api}/api/timeline?folder=1&tag=Video");
         assert_eq!(call(Method::GET, narrowed, Value::Null).await.0, 200);
@@ -1285,9 +1279,9 @@ mod tests {
                 .0,
             204
         );
-        let listed = call(Method::GET, folders.clone(), Value::Null).await;
+        let panel = call(Method::GET, format!("{api}/api/panel"), Value::Null).await;
         assert_eq!(
-            listed.1,
+            panel.1["folders"],
             json!([{ "id": 1, "name": "Default", "is_default": true }])
         );
     }
@@ -1505,8 +1499,10 @@ mod tests {
         assert_eq!(place(3).await.0, 204);
         assert_eq!(place(3).await.0, 204);
         refused(place(9).await, 404, "not found");
-        let listed = call(Method::GET, folders, Value::Null).await.1;
-        let names: Vec<&str> = listed
+        let panel = call(Method::GET, format!("{api}/api/panel"), Value::Null)
+            .await
+            .1;
+        let names: Vec<&str> = panel["folders"]
             .as_array()
             .unwrap()
             .iter()
@@ -1523,12 +1519,12 @@ mod tests {
         let status = |request: reqwest::RequestBuilder| async {
             request.send().await.unwrap().status().as_u16()
         };
-        let folders = format!("{api}/api/folders");
+        let panel = format!("{api}/api/panel");
 
-        assert_eq!(status(http.get(&folders)).await, 200);
-        let named = http.get(&folders).header("host", "reader.example:4780");
+        assert_eq!(status(http.get(&panel)).await, 200);
+        let named = http.get(&panel).header("host", "reader.example:4780");
         assert_eq!(status(named).await, 403);
-        let home = http.get(&folders).header("host", "mac.local:4780");
+        let home = http.get(&panel).header("host", "mac.local:4780");
         assert_eq!(status(home).await, 200);
 
         // Nothing is there to undo: 409 is the answer of the server to its own page.
@@ -1537,7 +1533,7 @@ mod tests {
         assert_eq!(status(form).await, 403);
         let page = http.post(&undo).header("origin", format!("http://{own}"));
         assert_eq!(status(page).await, 409);
-        let across = http.get(&folders).header("sec-fetch-site", "cross-site");
+        let across = http.get(&panel).header("sec-fetch-site", "cross-site");
         assert_eq!(status(across).await, 403);
         let within = http.post(&undo).header("sec-fetch-site", "same-origin");
         assert_eq!(status(within).await, 409);
@@ -1605,16 +1601,16 @@ mod tests {
         let status = |request: reqwest::RequestBuilder| async {
             request.send().await.unwrap().status().as_u16()
         };
-        let folders = format!("{api}/api/folders");
+        let panel = format!("{api}/api/panel");
 
-        let named = http.get(&folders).header("host", "Reader.Example");
+        let named = http.get(&panel).header("host", "Reader.Example");
         assert_eq!(status(named).await, 200);
         let page = http
-            .get(&folders)
+            .get(&panel)
             .header("host", "reader.example")
             .header("origin", "https://reader.example");
         assert_eq!(status(page).await, 200);
-        let other = http.get(&folders).header("host", "other.example");
+        let other = http.get(&panel).header("host", "other.example");
         assert_eq!(status(other).await, 403);
 
         let out = http
@@ -1649,7 +1645,7 @@ mod tests {
     #[tokio::test]
     async fn every_answer_names_the_version_of_the_page() {
         let api = server(false).await;
-        for path in ["/", "/api/folders", "/api/no-such-call"] {
+        for path in ["/", "/api/panel", "/api/no-such-call"] {
             let answer = signed(OWNER)
                 .get(format!("{api}{path}"))
                 .send()
@@ -1742,9 +1738,13 @@ mod tests {
         assert_eq!(returned.0, 204);
         assert_eq!(count(&ask("timeline").await.1["unseen"]), 3);
 
-        assert_eq!(ask("sources/2").await.1, json!({ "title": "B" }));
+        let (a, b) = (
+            json!({ "id": 1, "title": "A", "folder_id": 1 }),
+            json!({ "id": 2, "title": "B", "folder_id": 1 }),
+        );
+        assert_eq!(ask("panel").await.1["sources"], json!([a, b]));
         call(Method::DELETE, format!("{api}/api/sources/2"), Value::Null).await;
-        assert_eq!(ask("sources/2").await.0, 404);
+        assert_eq!(ask("panel").await.1["sources"], json!([a]));
     }
 
     #[tokio::test]
@@ -1817,21 +1817,16 @@ mod tests {
     #[tokio::test]
     async fn only_a_device_that_is_signed_in_is_answered() {
         let (api, store) = server_with(false, PathBuf::new(), None).await;
-        let folders = |token: &'static str| {
-            call_as(
-                token,
-                Method::GET,
-                format!("{api}/api/folders"),
-                Value::Null,
-            )
+        let panel = |token: &'static str| {
+            call_as(token, Method::GET, format!("{api}/api/panel"), Value::Null)
         };
-        assert_eq!(folders(OWNER).await.0, 200);
-        let stranger = folders("stranger").await;
+        assert_eq!(panel(OWNER).await.0, 200);
+        let stranger = panel("stranger").await;
         assert_eq!(
             (stranger.0, stranger.1),
             (401, json!({ "error": "not signed in" }))
         );
-        let none = reqwest::get(format!("{api}/api/folders")).await.unwrap();
+        let none = reqwest::get(format!("{api}/api/panel")).await.unwrap();
         assert_eq!(none.status(), 401);
 
         // A session that was used a while ago lasts its full time again,
@@ -1843,10 +1838,10 @@ mod tests {
             store.sign_in(1, &sign_in::token_hash("left"), "Tests", left)
         });
         signed_in.await.unwrap();
-        assert_eq!(folders(OWNER).await.2, None);
-        assert_eq!(folders("used").await.2.as_deref(), Some("used"));
-        assert_eq!(folders("used").await.2, None);
-        assert_eq!(folders("left").await.0, 401);
+        assert_eq!(panel(OWNER).await.2, None);
+        assert_eq!(panel("used").await.2.as_deref(), Some("used"));
+        assert_eq!(panel("used").await.2, None);
+        assert_eq!(panel("left").await.0, 401);
     }
 
     /// Invites a reader as the owner and gives the token of the invitation.
@@ -1970,14 +1965,8 @@ mod tests {
             let typed = json!({ "name": name, "password": password });
             call_as("", Method::POST, format!("{api}/api/sign-in"), typed)
         };
-        let folders = |token: String| {
-            call_as(
-                &token,
-                Method::GET,
-                format!("{api}/api/folders"),
-                Value::Null,
-            )
-        };
+        let panel =
+            |token: String| call_as(&token, Method::GET, format!("{api}/api/panel"), Value::Null);
 
         let wrong = sign_in("Ada", "a wrong password").await;
         assert_eq!(
@@ -1999,7 +1988,7 @@ mod tests {
         assert_eq!(sign_in("юля", "a long password").await.0, 204);
         let phone = right.2.unwrap();
         assert_ne!(phone, hers);
-        assert_eq!(folders(phone.clone()).await.0, 200);
+        assert_eq!(panel(phone.clone()).await.0, 200);
 
         let out = call_as(
             &phone,
@@ -2009,8 +1998,8 @@ mod tests {
         )
         .await;
         assert_eq!((out.0, out.2.as_deref()), (204, Some("")));
-        assert_eq!(folders(phone).await.0, 401);
-        assert_eq!(folders(hers).await.0, 200);
+        assert_eq!(panel(phone).await.0, 401);
+        assert_eq!(panel(hers).await.0, 200);
     }
 
     #[tokio::test]
