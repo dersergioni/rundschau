@@ -84,8 +84,9 @@ test("a source that is gone has no timeline", async ({ page, reader }) => {
   reader.entries(news, 1);
   reader.entries(reader.source("Blog"), 1);
   await page.goto(reader.url);
-  for (const bookmark of await page.getByRole("button", { name: "Bookmark", exact: true }).all())
-    await bookmark.click();
+  const bookmarks = page.getByRole("button", { name: "Bookmark", exact: true });
+  await expect(bookmarks).toHaveCount(2);
+  for (const bookmark of await bookmarks.all()) await bookmark.click();
   await page.getByRole("link", { name: "Sources", exact: true }).click();
   await page.getByRole("button", { name: "Edit News" }).click();
   for (let press = 0; press < 2; press++) await page.getByRole("button", { name: "Remove" }).click();
