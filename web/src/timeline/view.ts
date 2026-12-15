@@ -27,6 +27,10 @@ const RUNS: Keyframe[] = [
 ];
 /** The line on a device set to reduce motion: it only comes and fades. */
 const SHOWS: Keyframe[] = [{ opacity: 0 }, { opacity: 1, offset: 0.2 }, { opacity: 1, offset: 0.65 }, { opacity: 0 }];
+/** How long the wheel rests before its next turn is a new pull past the end, in ms. */
+const PULL_PAUSE = 300;
+/** How far a finger moves up at the bottom of the page to pull past the end, in px. */
+const PULL = 24;
 
 /** What the shell tells a timeline on the screen. */
 export type TimelineView = {
@@ -239,8 +243,23 @@ export function showTimeline({ folder, tag, source }: Scope, frame: Frame): Time
   function seeEnd(): void {
     if (!frame.isWatched() || !endOnScreen() || !timeline.seeEnd()) return;
     send();
+    runLine();
+  }
+
+  // The line across the end, once it has run.
+  let line: Animation | null = null;
+
+  /** Runs the line across the end, unless it runs already. */
+  function runLine(): void {
+    if (line?.playState === "running") return;
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    end.animate(still ? SHOWS : RUNS, { duration: RUN, pseudoElement: "::before" });
+    line = end.animate(still ? SHOWS : RUNS, { duration: RUN, pseudoElement: "::before" });
+  }
+
+  /** Whether the page stands at its bottom, under the last entry of the timeline. */
+  function atBottom(): boolean {
+    const bottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1;
+    return bottom && rows.length > 0 && !timeline.moreLeft && !offered && frame.isWatched();
   }
 
   /**
@@ -406,6 +425,41 @@ export function showTimeline({ folder, tag, source }: Scope, frame: Frame): Time
         framed = false;
         if (!signal.aborted) check();
       });
+    },
+    { passive: true, signal },
+  );
+  // A pull past the end runs the line again: the wheel that turns on after a pause, or a finger that moves up at the bottom, once a touch.
+  let turned = -Infinity;
+  window.addEventListener(
+    "wheel",
+    (e) => {
+      const rested = e.timeStamp - turned > PULL_PAUSE;
+      turned = e.timeStamp;
+      if (rested && e.deltaY > 0 && atBottom()) runLine();
+    },
+    { passive: true, signal },
+  );
+  let finger = 0;
+  let pulled = 0;
+  let pulledOnce = false;
+  window.addEventListener(
+    "touchstart",
+    (e) => {
+      finger = e.touches[0].clientY;
+      pulled = 0;
+      pulledOnce = false;
+    },
+    { passive: true, signal },
+  );
+  window.addEventListener(
+    "touchmove",
+    (e) => {
+      const y = e.touches[0].clientY;
+      if (atBottom()) pulled += finger - y;
+      finger = y;
+      if (pulledOnce || pulled < PULL) return;
+      pulledOnce = true;
+      runLine();
     },
     { passive: true, signal },
   );

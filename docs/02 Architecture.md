@@ -51,7 +51,7 @@ Times are stored in UTC and shown in the time zone of the device.
 - The timeline of a folder shows the entries of the sources that are in it now, and a tag narrows a timeline to the sources that carry it now. The timeline of a source that the reader removes gives its place to the common one.
 - Every view leaves out the entries that carry the hidden mark. While the reader hides the Shorts of YouTube, the entries whose link begins with `https://www.youtube.com/shorts/` carry it: the mark is set when such an entry arrives and changed when the reader hides or shows the Shorts. The seen marks stay as they are, so the unseen ones come back unseen.
 - Kept for the search only are the entries of a new source that are older than its first 24 hours or carry no time, the hidden entries, and the unseen entries of a removed source.
-- The timeline ends with a line that says nothing more has come. The last entries cannot pass the top edge, so the page reports every entry it shows once that line is on the screen. Those entries are dimmed the next time the page loads the view. On a device set to reduce motion, the line across the end only comes and fades.
+- The timeline ends with a line that says nothing more has come. The last entries cannot pass the top edge, so the page reports every entry it shows once that line is on the screen. Those entries are dimmed the next time the page loads the view. A pull past the end is a turn of the wheel after it has rested, or a finger that moves up at the bottom of the page, once a touch. On a device set to reduce motion, the line across the end only comes and fades.
 
 ## Finding feeds
 

@@ -307,8 +307,50 @@ test("a line runs across the end when it marks the last entries", async ({ page,
   // Nothing is left to mark, and nothing runs.
   await page.reload();
   await expect(page.locator(".card.seen")).toHaveCount(3);
-  await page.mouse.wheel(0, 100);
   expect(await runs()).toEqual([]);
+
+  // Until the reader pulls on past the end. A turn back is no pull.
+  await page.mouse.wheel(0, 100);
+  await expect.poll(runs).toEqual(["end::before"]);
+  await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+  // Longer than the wheel rests before a new pull.
+  await page.waitForTimeout(400);
+  await page.mouse.wheel(0, -100);
+  await page.waitForTimeout(100);
+  expect(await runs()).toEqual(["end::before"]);
+});
+
+test("a finger that pulls past the end runs the line once a touch", async ({ reader }) => {
+  reader.entries(reader.source("News"), 3);
+  const phone = await reader.device({ viewport: { width: 393, height: 760 }, hasTouch: true });
+  await phone.goto(reader.url);
+  await expect(phone.locator(".card")).toHaveCount(3);
+  await expect.poll(reader.unseen).toEqual([]);
+  // The line of the last entries has run.
+  await expect.poll(() => phone.evaluate(() => document.getAnimations().length)).toBe(0);
+  await phone.evaluate(() => {
+    Object.assign(window, { runs: 0 });
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (...args) {
+      (window as unknown as { runs: number }).runs++;
+      return animate.apply(this, args);
+    };
+  });
+
+  // WebKit on a computer has no touch events of its own, so the page gets events that look like them.
+  const touch = (type: string, y: number) =>
+    phone.evaluate(
+      ([type, y]) => {
+        const event = Object.assign(new Event(type, { bubbles: true }), { touches: [{ clientX: 200, clientY: y }] });
+        document.body.dispatchEvent(event);
+      },
+      [type, y] as const,
+    );
+  await touch("touchstart", 600);
+  await touch("touchmove", 590);
+  expect(await phone.evaluate(() => (window as unknown as { runs: number }).runs)).toBe(0);
+  for (const y of [570, 540, 500]) await touch("touchmove", y);
+  expect(await phone.evaluate(() => (window as unknown as { runs: number }).runs)).toBe(1);
 });
 
 test("a timeline without entries sends the reader to the sources", async ({ page, reader }) => {
