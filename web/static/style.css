@@ -622,7 +622,7 @@ select {
   clip-path: inset(-8px calc(var(--apart) / -4));
 }
 
-/* The look of the timeline, beside its title. */
+/* The look of the timeline, at the end of the bar, apart from the title. */
 #looks {
   display: flex;
   flex: none;
