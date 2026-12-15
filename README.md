@@ -54,7 +54,7 @@ The server itself speaks plain HTTP, so on its own it belongs on a home network.
 RUNDSCHAU_LISTEN=127.0.0.1:4780 RUNDSCHAU_ADDRESS=https://reader.example rundschau
 ```
 
-With `MALLOC_ARENA_MAX=2` in its environment the server holds less memory. The memory that it takes to open a picture is freed afterwards, but by default it stays with the program, spread over many heaps: about 450 MB after a day of reading, against about 90 MB with two heaps.
+With `MALLOC_ARENA_MAX=2` in its environment the server holds less memory. The memory that it takes to open a picture is freed afterwards, but by default it stays with the program, spread over many heaps. With one reader the server held 450 MB after six hours by default, and 90 MB after fifteen hours with two heaps.
 
 ## Update
 
