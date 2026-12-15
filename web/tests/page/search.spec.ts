@@ -304,7 +304,7 @@ test("a search that the server refuses says why", async ({ page, reader }) => {
   await expect(status(page)).toHaveText("Failed: the search is too long");
 });
 
-test("on a phone a button opens the field, and the bar keeps to one line", async ({ reader }) => {
+test("on a phone a button opens the field in the bar at the lower edge", async ({ reader }) => {
   reader.entries(reader.source("News"), 60, 30);
   const phone = await reader.device({ viewport: { width: 375, height: 667 }, hasTouch: true });
   await phone.goto(reader.url);
@@ -315,10 +315,13 @@ test("on a phone a button opens the field, and the bar keeps to one line", async
   await expect(field(phone)).toBeHidden();
   const line = await height();
   expect(line).toBeLessThan(70);
+  const below = () => phone.locator("#bar").evaluate((bar) => window.innerHeight - bar.getBoundingClientRect().bottom);
+  expect(await below()).toBe(0);
 
+  // WebKit lets a wheel that no move of the mouse has come before go by.
+  await phone.mouse.move(200, 300);
   await phone.mouse.wheel(0, -400);
   await expect(phone.getByRole("button", { name: "Read from here" })).toBeVisible();
-  expect(await height()).toBe(line);
 
   await open.tap();
   await expect(field(phone)).toBeFocused();
@@ -328,6 +331,7 @@ test("on a phone a button opens the field, and the bar keeps to one line", async
   await expect(found(phone)).toHaveText(["News 7"]);
   await expect(past(phone)).toBeVisible();
   expect(await height()).toBe(line);
+  expect(await below()).toBe(0);
   expect(await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 
   // The keyboard goes when the reader is done with typing, and the search stays.

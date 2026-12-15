@@ -8,7 +8,7 @@ rundschau, German for a review of the news, shows the entries of your RSS and At
 - Folders and tags, each with the number of its unseen entries. A folder unfolds into its sources, and each source has a timeline of its own.
 - A search as you type, which finds sources by their names and headlines by their words, in any form of the word in English, German and Russian.
 - Bookmarks.
-- A compact list or tiles with pictures, a light and a dark theme, on a computer, a tablet and a phone.
+- A compact list or tiles with pictures, a light and a dark theme, on a computer, a tablet and a phone. On a phone the buttons lie at the lower edge, under the thumb.
 - Accounts for the few people you invite, each with their own sources.
 - Import and export of the sources as OPML.
 - A copy of the database every day.

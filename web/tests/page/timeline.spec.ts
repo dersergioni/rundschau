@@ -443,7 +443,8 @@ test("the card at the top edge stays there when the times become dates", async (
   await expect(page.locator(".card").first()).toBeVisible();
   const at = () =>
     page.evaluate(() => {
-      const edge = document.getElementById("bar")!.getBoundingClientRect().bottom;
+      // On a narrow screen the reading area begins under the head.
+      const edge = document.querySelector(".top")!.getBoundingClientRect().bottom;
       const card = [...document.querySelectorAll(".card")].find((c) => c.getBoundingClientRect().bottom > edge)!;
       return { card: card.querySelector(".headline")!.textContent, top: card.getBoundingClientRect().top };
     });

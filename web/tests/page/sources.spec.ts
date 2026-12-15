@@ -99,7 +99,9 @@ test("the name of a folder stays in sight over its sources", async ({ reader }) 
     await expect(name).toHaveText("Default30");
     const gap = () =>
       name.evaluate((el) => {
-        const head = [...document.querySelectorAll(".top, #bar")].map((part) => part.getBoundingClientRect().bottom);
+        // The bar of a narrow screen is at its lower edge, out of the head.
+        const parts = [...document.querySelectorAll(".top, #bar")].map((part) => part.getBoundingClientRect());
+        const head = parts.filter((part) => part.top < window.innerHeight / 2).map((part) => part.bottom);
         return el.getBoundingClientRect().top - Math.max(...head);
       });
     await expect.poll(gap, `${width} px`).toBe(0);

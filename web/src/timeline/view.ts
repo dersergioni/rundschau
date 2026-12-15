@@ -234,7 +234,7 @@ export function showTimeline({ folder, tag, source }: Scope, frame: Frame): Time
     });
   }
 
-  const endOnScreen = () => end.getBoundingClientRect().bottom <= window.innerHeight + 1;
+  const endOnScreen = () => end.getBoundingClientRect().bottom <= frame.bottom() + 1;
 
   /**
    * With the end of the timeline on the screen, every entry on the screen is
@@ -291,7 +291,7 @@ export function showTimeline({ folder, tag, source }: Scope, frame: Frame): Time
     newest.hidden = !timeline.unseenLeft;
     hold();
     if (timeline.olderLeft && window.scrollY < OLDER_WITHIN) older();
-    if (end.getBoundingClientRect().top - window.innerHeight < MORE_WITHIN) more();
+    if (end.getBoundingClientRect().top - frame.bottom() < MORE_WITHIN) more();
   }
 
   /** The index of the row at the top edge: the first one that has not passed it. */

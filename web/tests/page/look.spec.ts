@@ -27,12 +27,14 @@ test("a wide screen has the folders at the side, a narrow one behind the menu", 
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(folder).toBeHidden();
-  await expect(menu).toHaveText("All");
+  // The head names the view.
+  const here = page.locator("#here");
+  await expect(here).toHaveText("All");
   await menu.click();
   await folder.click();
   await expect(page).toHaveURL(`${reader.url}/folder/${photo}`);
   await expect(folder).toBeHidden();
-  await expect(menu).toHaveText("Photo");
+  await expect(here).toHaveText("Photo");
   await expect(page.locator(".card")).toHaveCount(3);
 });
 

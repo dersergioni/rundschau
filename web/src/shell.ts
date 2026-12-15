@@ -21,8 +21,10 @@ export type Frame = {
   tools: HTMLElement;
   /** Aborted when the reader leaves the view. */
   signal: AbortSignal;
-  /** The top edge of the reading area: the lower border of the bar. */
+  /** The top edge of the reading area: the lower border of the bar, or of the head where the bar is at the lower edge. */
   edge(): number;
+  /** The lower edge of the reading area: the upper border of the bar where it is at the lower edge, or else the end of the screen. */
+  bottom(): number;
   /** Whether the reader looks at the view, and not at another page, the menu over it or the search field. */
   isWatched(): boolean;
   /** Loads the folders and the tags again after the view has changed them, and lets the view take the folders in. */
@@ -39,6 +41,8 @@ const part = (id: string) => document.getElementById(id)!;
 export function startShell(): void {
   const [side, bar, tools, main] = ["side", "bar", "tools", "main"].map(part);
   const menuButton = part("menu-button");
+  // The page ends above the bar at the lower edge of a narrow screen, however many lines the bar takes.
+  new ResizeObserver(() => document.documentElement.style.setProperty("--bar", `${bar.offsetHeight}px`)).observe(bar);
   startTheme(part("theme") as HTMLButtonElement);
 
   let { folders, sources, tags }: Panel = { folders: [], sources: [], tags: [] };
@@ -78,8 +82,10 @@ export function startShell(): void {
     open(false);
     menuButton.focus();
   });
-  // A screen that becomes wide has no menu.
-  matchMedia("(min-width: 730px)").addEventListener("change", () => open(false));
+  // A screen that becomes wide has no menu, and its bar is at the top.
+  const wide = matchMedia("(min-width: 730px)");
+  wide.addEventListener("change", () => open(false));
+  const head = side.querySelector(".top")!;
   startPanel(part("panel-button") as HTMLButtonElement);
   const looks = startLooks(part("looks"), () => (timeline ?? found)?.relook());
   // The words that the reader types stand in the address, so that a search is come back to.
@@ -175,9 +181,20 @@ export function startShell(): void {
     looks.show(shown);
     search.show(shown && shown.sought);
 
-    const edge = () => bar.getBoundingClientRect().bottom;
+    const edge = () => (wide.matches ? bar : head).getBoundingClientRect().bottom;
+    const bottom = () => (wide.matches ? window.innerHeight : bar.getBoundingClientRect().top);
     const theirs = () => told.then(() => sources);
-    const frame: Frame = { main, tools, signal: view.signal, edge, isWatched, reloadFolders, sources: theirs, recount };
+    const frame: Frame = {
+      main,
+      tools,
+      signal: view.signal,
+      edge,
+      bottom,
+      isWatched,
+      reloadFolders,
+      sources: theirs,
+      recount,
+    };
     if (to === null) main.append(element("p", "end", "No such page"));
     else if (to.view === "sources") foldersChanged = showSources(frame);
     else if (to.view === "bookmarks") showBookmarks(frame);

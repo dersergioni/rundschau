@@ -25,8 +25,10 @@
   --place: light-dark(#739b6a, #88b17e);
   --warn: light-dark(#b3261e, #f2867e);
   --bookmarked: color-mix(in srgb, var(--place) 18%, var(--bg));
-  /* The height of the row with the name, and the least one of the bar. */
+  /* The height of the row with the name. */
   --top: 52px;
+  /* The height of the bar at the lower edge of a narrow screen, as many lines as it takes. The page measures it. */
+  --bar: 0px;
   /* The height of a button and of a field. A finger needs more room than a pointer. */
   --control: 36px;
   /* The room between two controls side by side, so that two words read as two buttons. */
@@ -196,7 +198,7 @@ select {
   }
 }
 
-/* The head of the page: the row with the name, whose menu button opens the folders over the page. */
+/* The head of the page: the row with the name of the product and of the view. */
 #side {
   position: sticky;
   top: 0;
@@ -267,12 +269,17 @@ select {
   fill: currentColor;
 }
 
+/*
+ * On a narrow screen the button of the menu stands at the left end of the
+ * lowest line of the bar at the lower edge, under the thumb, its sign where
+ * the cards begin. It lies over the open menu, which it closes again.
+ */
 #menu-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 0 10px;
+  position: fixed;
+  bottom: 8px;
+  left: calc(16px - (var(--control) - 16px) / 2);
+  z-index: 1;
+  height: var(--control);
 }
 
 #menu-button[aria-expanded="true"] {
@@ -280,8 +287,11 @@ select {
   background-color: var(--ink);
 }
 
+/* The name of the view, in the head of a narrow screen. */
 #here {
   overflow: hidden;
+  font-size: 14px;
+  font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -304,7 +314,8 @@ select {
   inset: var(--top) 0 0;
   display: none;
   flex-direction: column;
-  padding: 12px 16px 16px;
+  /* Its last row is that of the button that closes it. */
+  padding: 12px 16px 8px;
   overflow-y: auto;
   overscroll-behavior: contain;
   background: var(--bg);
@@ -561,25 +572,27 @@ select {
 
 /* What takes the focus comes to stand clear of the head and the bar. */
 #main :is(a, button, input, select, [tabindex]) {
-  scroll-margin-top: calc(2 * var(--top) + 8px);
+  scroll-margin: calc(var(--top) + 8px) 0 calc(var(--bar) + 8px);
 }
 
+/* On a narrow screen the bar lies over the lower edge, under the thumb, and the page ends above it. */
 #bar {
-  position: sticky;
-  top: var(--top);
+  position: fixed;
+  inset: auto 0 0;
   z-index: 1;
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: var(--top);
-  padding: 8px 16px;
+  /* Without signs it is as high as with one line of them. */
+  min-height: calc(var(--control) + 2 * 8px + 1px);
+  /* Its first sign follows the button of the menu as closely as the signs follow each other. */
+  padding: 8px 16px 8px calc(16px + (var(--control) + 16px) / 2);
   background: var(--bg);
-  border-bottom: 1px solid var(--line);
+  border-top: 1px solid var(--line);
 }
 
-/* A view without a search and without tools has no bar on a narrow screen. */
-#bar:has(#search[hidden] + #tools:empty) {
-  display: none;
+#view {
+  padding-bottom: var(--bar);
 }
 
 /*
@@ -700,14 +713,16 @@ select {
   }
 }
 
-/* A phone has no title in the bar. The first sign there begins where the cards begin. */
+/* A phone has no title in the bar: its signs follow the button of the menu, on the lowest line of the bar. */
 @media (max-width: 729.98px) {
   #bar {
+    align-items: flex-end;
     gap: 0;
   }
 
-  #looks {
-    margin-left: calc((18px - var(--control)) / 2);
+  /* The theme and the version stand beside the button of the menu. */
+  #theme {
+    margin-left: calc((var(--control) + 16px) / 2);
   }
 }
 
@@ -717,11 +732,7 @@ select {
   color: var(--muted);
 }
 
-/*
- * "Undo" and "Read from here" share one place, as wide as the wider of them.
- * That place and "Skip to newest" stay when their buttons go, so that the
- * bar keeps its lines.
- */
+/* "Undo" and "Read from here" share one place, as wide as the wider of them. */
 .back {
   position: relative;
   display: grid;
@@ -745,12 +756,6 @@ select {
   grid-area: 1 / 1;
 }
 
-.back > [hidden],
-.newest[hidden] {
-  display: block;
-  visibility: hidden;
-}
-
 @media (pointer: coarse) {
   #menu a,
   .pick {
@@ -771,8 +776,9 @@ select {
     display: grid;
   }
 
-  /* A wide screen has no menu: its folders are in the side panel. */
-  #menu-button {
+  /* A wide screen has no menu: its folders are in the side panel, and the name of the view is in the bar. */
+  #menu-button,
+  #here {
     display: none;
   }
 
@@ -800,20 +806,41 @@ select {
       max-width: var(--column);
     }
 
-    #bar,
-    #bar:has(#search[hidden] + #tools:empty) {
-      top: 0;
-      display: flex;
+    #status {
+      bottom: 0;
+    }
+
+    /* The bar stands at the top edge, under the line of the head. */
+    #bar {
+      position: sticky;
+      inset: 0 auto auto;
+      padding-left: 16px;
       padding-right: calc(100% - min(100%, var(--column)) + 16px);
+      border-top: 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    #view {
+      padding-bottom: 0;
+    }
+
+    /*
+     * The place of "Undo" and "Read from here" and that of "Skip to newest"
+     * stay when their buttons go, so that the bar keeps its lines.
+     */
+    .back > [hidden],
+    .newest[hidden] {
+      display: block;
+      visibility: hidden;
     }
 
     #title {
       display: block;
     }
 
-    /* Here the bar stands alone at the top edge. */
+    /* Here nothing lies over the lower edge. */
     #main :is(a, button, input, select, [tabindex]) {
-      scroll-margin-top: calc(var(--top) + 8px);
+      scroll-margin-bottom: 0;
     }
 
     /* The tools take the room that they need, and a long title gives way. */
@@ -872,8 +899,7 @@ select {
       margin-inline: auto;
     }
 
-    #bar,
-    #bar:has(#search[hidden] + #tools:empty) {
+    #bar {
       padding-left: calc(var(--panel) + 16px);
       padding-right: calc((100% - min(100%, var(--column))) / 2 + 16px);
     }
@@ -1151,10 +1177,10 @@ select {
   color: var(--ink);
 }
 
-/* Shown under the view while the server does not answer, and kept in sight at the lower edge of the screen. */
+/* Shown under the view while the server does not answer, and kept in sight above the lower edge of the screen and the bar there. */
 #status {
   position: sticky;
-  bottom: 0;
+  bottom: var(--bar);
   margin: 0;
   padding: 8px 16px;
   font-size: 14px;
@@ -1165,7 +1191,7 @@ select {
 }
 
 /* A device that is not signed in sees the name of the product and the door, and nothing of a reader. */
-:root[data-door] :is(#panel-button, #menu-button, #menu, #bar) {
+:root[data-door] :is(#panel-button, #menu-button, #here, #menu, #bar) {
   display: none;
 }
 
