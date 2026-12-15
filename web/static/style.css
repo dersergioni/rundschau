@@ -624,6 +624,12 @@ select {
   fill: currentColor;
 }
 
+/* The mountain and the sun of a filled picture are cut out of it in the colour of the bar. */
+#looks [aria-pressed="true"] .scene {
+  fill: var(--bg);
+  stroke: var(--bg);
+}
+
 /*
  * The search of the timeline. Where the bar has room, the field is always
  * there. Elsewhere a button opens it, and it takes the place of the other
