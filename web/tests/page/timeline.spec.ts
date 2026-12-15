@@ -315,6 +315,7 @@ test("a line runs across the end when it marks the last entries", async ({ page,
   const runs = () => page.evaluate(() => (window as { runs?: string[] }).runs);
   await page.goto(reader.url);
   await expect.poll(runs).toEqual(["end::before"]);
+  await expect.poll(reader.unseen).toEqual([]);
 
   // Nothing is left to mark, and nothing runs.
   await page.reload();
