@@ -13,7 +13,7 @@ It is not a public service: nobody signs up, and every choice here serves the on
 - The page is laid out for a Mac, an iPad and an iPhone, the last two both upright and on their side.
 - The side panel has four groups: the common timeline, the folders, the tags and the other pages. On a narrow screen a button opens the panel over the page. On a wide screen one button hides the panel and brings it back. The button, the name and the title of the view stay in their places, and the choice is kept.
 - The side panel ends with a small line: the version and the commit that the server is built from, linked to that commit on GitHub.
-- Each kind of thing has a form of its own. A field is a plain filled place, a line parts the rows of a list, and the name of a folder over its sources is large. A button is its word. The button that finishes a step is filled, and the one that removes is red.
+- Each kind of thing has a form of its own. A field is a plain filled place, a line parts the rows of a list, and the name of a folder over its sources is large. A button is its word, and a dot parts two buttons on one line. The button that finishes a step is filled, and the one that removes is red.
 - The look is of one family with Haus of Chords, the chord reference of the same author: its typeface, its colours and its strict grid.
 
 ## Reading

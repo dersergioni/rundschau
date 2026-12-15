@@ -139,6 +139,18 @@ test("on a phone the bar keeps its lines while the way back changes", async ({ p
   expect(await height()).toBe(withForAll);
 });
 
+test("a dot parts the two buttons of the bar while both are there", async ({ page, reader }) => {
+  news(reader);
+  await page.goto(reader.url);
+  const dot = () => page.evaluate(() => getComputedStyle(document.querySelector(".back")!, "::after").content);
+  await expect(page.getByRole("button", { name: "Skip to newest" })).toBeVisible();
+  expect(await dot()).toBe("none");
+
+  await scrollTo(page, "News 20");
+  await expect(page.getByRole("button", { name: "Read from here" })).toBeVisible();
+  expect(await dot()).toBe('"·"');
+});
+
 test("the focus of a button that goes moves on to the reading position", async ({ page, reader }) => {
   news(reader);
   await page.goto(reader.url);

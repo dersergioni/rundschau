@@ -605,6 +605,8 @@ select {
   align-items: center;
   justify-content: flex-end;
   gap: 0 var(--apart);
+  /* Where the buttons stand one above the other, the dot after the upper one falls outside and is cut off. The frame of the focus stays. */
+  clip-path: inset(-8px calc(var(--apart) / -4));
 }
 
 /* The look of the timeline, beside its title. */
@@ -715,8 +717,22 @@ select {
  * bar keeps its lines.
  */
 .back {
+  position: relative;
   display: grid;
   justify-items: end;
+}
+
+/* Two buttons on one line are parted by a dot, as the parts of the line under a headline are. */
+#tools:has(> .newest:not([hidden])) > .back:has(> :not([hidden]))::after {
+  position: absolute;
+  inset-block: 0;
+  left: 100%;
+  display: grid;
+  place-items: center;
+  width: var(--apart);
+  content: "·";
+  font-size: 14px;
+  color: var(--muted);
 }
 
 .back > * {
