@@ -54,6 +54,8 @@ The server itself speaks plain HTTP, so on its own it belongs on a home network.
 RUNDSCHAU_LISTEN=127.0.0.1:4780 RUNDSCHAU_ADDRESS=https://reader.example rundschau
 ```
 
+With `MALLOC_ARENA_MAX=2` in its environment the server holds less memory. The memory that it takes to open a picture is freed afterwards, but by default it stays with the program, spread over many heaps: about 450 MB after a day of reading, against about 90 MB with two heaps.
+
 ## Update
 
 Stop the server, put the file of the new version in the place of the old one, and start it again. When it starts, the server names its version and commit in the line that gives its address. Built from the code, the new version comes with `git pull`, `npm install --prefix web` and a new build. At its start the server brings the database to the new schema, and copies it into `.backups` before that. An older version does not open a database that a newer one has changed, so going back takes that copy.
