@@ -16,6 +16,17 @@ const MORE_WITHIN = 2500;
 const ASK_AGAIN_AFTER = 30_000;
 /** The page opens with this many seen entries above the reading position. */
 const SEEN_ABOVE = 2;
+/** How long the line runs across the end of the timeline when it marks the last entries, in ms. */
+const RUN = 1600;
+/** The line: it draws itself across, stays a moment and fades. */
+const RUNS: Keyframe[] = [
+  { transform: "scaleX(0)", opacity: 1, easing: "ease-out" },
+  { transform: "scaleX(1)", opacity: 1, offset: 0.35 },
+  { transform: "scaleX(1)", opacity: 1, offset: 0.65 },
+  { transform: "scaleX(1)", opacity: 0 },
+];
+/** The line on a device set to reduce motion: it only comes and fades. */
+const SHOWS: Keyframe[] = [{ opacity: 0 }, { opacity: 1, offset: 0.2 }, { opacity: 1, offset: 0.65 }, { opacity: 0 }];
 
 /** What the shell tells a timeline on the screen. */
 export type TimelineView = {
@@ -223,10 +234,13 @@ export function showTimeline({ folder, tag, source }: Scope, frame: Frame): Time
 
   /**
    * With the end of the timeline on the screen, every entry on the screen is
-   * seen, if the reader looks at it.
+   * seen, if the reader looks at it, and a line runs across the end.
    */
   function seeEnd(): void {
-    if (frame.isWatched() && endOnScreen() && timeline.seeEnd()) send();
+    if (!frame.isWatched() || !endOnScreen() || !timeline.seeEnd()) return;
+    send();
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    end.animate(still ? SHOWS : RUNS, { duration: RUN, pseudoElement: "::before" });
   }
 
   /**

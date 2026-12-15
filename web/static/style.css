@@ -1097,10 +1097,24 @@ select {
 }
 
 .end {
+  position: relative;
   margin: 0;
   padding: 24px 16px;
   color: var(--muted);
   text-align: center;
+}
+
+/* The line that runs across when the end marks the last entries. Like the mark, it covers the border above. */
+.end::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  right: 0;
+  left: 0;
+  height: 3px;
+  background: var(--place);
+  transform-origin: left;
+  opacity: 0;
 }
 
 .end + .end {

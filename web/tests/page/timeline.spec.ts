@@ -287,6 +287,30 @@ test("the entries of the last screen are seen once the end is on the screen", as
   await expect(page.locator(".card.seen")).toHaveCount(3);
 });
 
+test("a line runs across the end when it marks the last entries", async ({ page, reader }) => {
+  reader.entries(reader.source("News"), 3);
+  // Too short to be caught in the act, so the page is watched as it starts the line.
+  await page.addInitScript(() => {
+    const runs: string[] = [];
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (...args) {
+      const run = animate.apply(this, args);
+      runs.push(`${this.className}${(run.effect as KeyframeEffect).pseudoElement}`);
+      return run;
+    };
+    Object.assign(window, { runs });
+  });
+  const runs = () => page.evaluate(() => (window as { runs?: string[] }).runs);
+  await page.goto(reader.url);
+  await expect.poll(runs).toEqual(["end::before"]);
+
+  // Nothing is left to mark, and nothing runs.
+  await page.reload();
+  await expect(page.locator(".card.seen")).toHaveCount(3);
+  await page.mouse.wheel(0, 100);
+  expect(await runs()).toEqual([]);
+});
+
 test("a timeline without entries sends the reader to the sources", async ({ page, reader }) => {
   const nothing =
     "Nothing has come yet. A source brings the entries published since the day before it was added. Add a source";

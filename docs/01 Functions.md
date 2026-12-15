@@ -27,7 +27,7 @@ It is not a public service: nobody signs up, and every choice here serves the on
 - A timeline is chronological, with no ranking.
 - Each folder and each tag in the side panel has the number of its unseen entries, and so has the common timeline. The numbers follow the scrolling at once, and within a quarter of a minute what the feeds bring and what another device does. A folder is counted under the tag that narrows the timeline on the screen, and a tag in the folder on the screen, so each number tells what a press on the name opens.
 - It opens at the reading position, the border between the seen and the unseen entries, and reads forward in time.
-- An entry becomes seen when its card scrolls past the top edge of the screen. When the end of the timeline is on the screen, every entry on the screen is seen. Opening the article does not mark it.
+- An entry becomes seen when its card scrolls past the top edge of the screen. When the end of the timeline is on the screen, every entry on the screen is seen, and a line in the colour of the reading position runs across the end and fades. Opening the article does not mark it.
 - Seen marks are shared by all devices and all views: an entry seen in the timeline of a folder is seen in the common timeline too.
 - Seen entries stay above the reading position, dimmed, in the order in which they were seen. Scrolling up rewinds through them.
 - A line marks the place where the reader stopped the last time, and the timeline opens with the last seen entries above it.
