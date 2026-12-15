@@ -323,6 +323,8 @@ test("a line runs across the end when it marks the last entries", async ({ page,
   expect(await runs()).toEqual([]);
 
   // Until the reader pulls on past the end. A turn back is no pull.
+  // WebKit lets a wheel that no move of the mouse has come before go by.
+  await page.mouse.move(200, 200);
   await page.mouse.wheel(0, 100);
   await expect.poll(runs).toEqual(["end::before"]);
   await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
