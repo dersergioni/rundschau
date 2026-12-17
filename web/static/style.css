@@ -658,7 +658,7 @@ select {
 #search > input {
   flex: 1 1 200px;
   min-width: 0;
-  max-width: 320px;
+  max-width: 560px;
 }
 
 #search label {
@@ -833,8 +833,10 @@ select {
       visibility: hidden;
     }
 
+    /* The title stands apart from the field as the tools stand apart from each other. */
     #title {
       display: block;
+      margin-right: calc(var(--apart) - 8px);
     }
 
     /* Here nothing lies over the lower edge. */
