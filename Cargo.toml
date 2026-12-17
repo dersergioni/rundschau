@@ -1,6 +1,6 @@
 [package]
 name = "rundschau"
-version = "0.4.2-beta.5"
+version = "0.4.2-beta.6"
 edition = "2024"
 rust-version = "1.89"
 description = "A minimalist feed reader you host yourself: one binary, one SQLite file, reading in the browser"
