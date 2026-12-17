@@ -55,8 +55,13 @@ test("on a phone a long folder name takes more lines, and its number stays at th
       .locator(".count")
       .evaluate((count) => count.getBoundingClientRect().right);
   expect(await edge(long)).toBeCloseTo(await edge("Music"));
-  // The pages share one line.
-  expect((await link("Account").boundingBox())!.y).toBe((await link("Bookmarks").boundingBox())!.y);
+  // The pages stand one under another, as the folders do.
+  const [bookmarks, sources, account] = await Promise.all(
+    ["Bookmarks", "Sources", "Account"].map((n) => link(n).boundingBox()),
+  );
+  expect(sources!.y).toBeGreaterThanOrEqual(bookmarks!.y + bookmarks!.height);
+  expect(account!.y).toBeGreaterThanOrEqual(sources!.y + sources!.height);
+  expect(account!.x).toBe(bookmarks!.x);
 });
 
 test("the reader hides the side panel and brings it back, and the row above stays as it is", async ({

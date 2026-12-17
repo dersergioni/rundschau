@@ -705,14 +705,6 @@ select {
   }
 }
 
-/* The panel over the page has room for the pages in one line, which leaves more of the screen to the folders. */
-@media (max-width: 729.98px) {
-  #menu .foot nav {
-    display: flex;
-    justify-content: space-between;
-  }
-}
-
 /* A phone has no title in the bar: its signs follow the button of the menu, on the lowest line of the bar. */
 @media (max-width: 729.98px) {
   #bar {
