@@ -207,6 +207,31 @@ fn article_link(links: &[Link]) -> Option<String> {
         .filter(|l| l.rel.as_deref().is_none_or(|rel| rel == "alternate"))
         .chain(pages())
         .find_map(|l| web_link(&l.href))
+        .map(untracked)
+}
+
+/// The address of an article without the `utm_` marks by which a site counts
+/// where its readers come from. Two feeds of one site that mark an article
+/// differently then give it one address.
+fn untracked(link: String) -> String {
+    let Ok(mut url) = Url::parse(&link) else {
+        return link;
+    };
+    let tracking = |name: &str| name.starts_with("utm_");
+    if !url.query_pairs().any(|(name, _)| tracking(&name)) {
+        return link;
+    }
+    let kept: Vec<(String, String)> = url
+        .query_pairs()
+        .filter(|(name, _)| !tracking(name))
+        .map(|(name, value)| (name.into_owned(), value.into_owned()))
+        .collect();
+    if kept.is_empty() {
+        url.set_query(None);
+    } else {
+        url.query_pairs_mut().clear().extend_pairs(kept);
+    }
+    url.into()
 }
 
 /// Whether two addresses name one page: they are the same, the "#" part
@@ -244,6 +269,17 @@ fn cut(text: &str, chars: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_article_keeps_its_address_without_the_marks_of_where_its_readers_come_from() {
+        let habr =
+            "https://habr.com/ru/articles/1/?utm_campaign=1&utm_source=habrahabr&utm_medium=rss";
+        assert_eq!(untracked(habr.into()), "https://habr.com/ru/articles/1/");
+        let kept = "https://example.org/item?id=1&utm_source=rss#top";
+        assert_eq!(untracked(kept.into()), "https://example.org/item?id=1#top");
+        let plain = "https://example.org/item?q=a+b";
+        assert_eq!(untracked(plain.into()), plain);
+    }
 
     fn rss(items: &str) -> Vec<u8> {
         format!(

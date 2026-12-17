@@ -286,6 +286,25 @@ const OF_VIEW: &str = "AND (?2 IS NULL OR s.folder_id = ?2)
 const HIDDEN: &str =
     "(COALESCE(e.link, '') LIKE 'https://www.youtube.com/shorts/%' AND NOT r.shorts)";
 
+/// The mark in `timeline.hidden` of an article that another source of the
+/// reader brought before. The settings leave it as it is.
+const COPY: i64 = 2;
+
+/// The entries `d`, at their places `w` in the timeline of the reader `r`,
+/// that bring the article of the entry `e` from another source of the reader,
+/// a removed one too. The cross joins keep SQLite on the sources first, where
+/// it would read the whole timeline of the reader.
+const TWINS: &str = "FROM source o
+    CROSS JOIN entry d ON d.feed_id = o.feed_id AND d.link = e.link
+    CROSS JOIN timeline w ON w.reader_id = o.reader_id AND w.entry_id = d.id
+    WHERE o.reader_id = r.id AND o.feed_id <> e.feed_id";
+
+/// How the entry `e` comes into the timeline of the reader `r`: as a copy when
+/// another source has brought its article, else as the settings have it.
+fn arriving() -> String {
+    format!("CASE WHEN EXISTS (SELECT 1 {TWINS}) THEN {COPY} ELSE {HIDDEN} END")
+}
+
 /// The cards of a view. `which` adds which of them, and in what order.
 fn cards_in_view(which: &str) -> String {
     format!(
@@ -485,7 +504,7 @@ impl Store {
                 "UPDATE timeline SET hidden = h.hidden
                  FROM (SELECT t.entry_id, {HIDDEN} AS hidden FROM timeline t
                        JOIN entry e ON e.id = t.entry_id JOIN reader r ON r.id = t.reader_id
-                       WHERE t.reader_id = ?1) h
+                       WHERE t.reader_id = ?1 AND t.hidden <> {COPY}) h
                  WHERE timeline.reader_id = ?1 AND timeline.entry_id = h.entry_id
                    AND timeline.hidden <> h.hidden"
             ),
@@ -660,7 +679,7 @@ impl Store {
              LEFT JOIN timeline t ON t.reader_id = s.reader_id AND t.entry_id = e.id
              LEFT JOIN bookmark b ON b.reader_id = s.reader_id AND b.entry_id = e.id
              WHERE headline_index MATCH ?5 {OF_VIEW}
-                 AND (?6 OR (t.seen IS NULL AND t.hidden = 0))
+                 AND (?6 OR (t.seen IS NULL AND t.hidden = 0)) AND t.hidden IS NOT {COPY}
                  AND (e.time, e.id) < (?7, ?8)
              ORDER BY e.time DESC, e.id DESC LIMIT ?9"
         );
@@ -1254,9 +1273,10 @@ fn take_source(
     tx.execute(
         &format!(
             "INSERT INTO timeline (reader_id, entry_id, time, hidden)
-             SELECT r.id, e.id, e.time, {HIDDEN} FROM entry e JOIN reader r ON r.id = ?1
+             SELECT r.id, e.id, e.time, {} FROM entry e JOIN reader r ON r.id = ?1
              WHERE e.feed_id = ?2 AND e.published_at IS NOT NULL AND e.time >= ?3
-             ON CONFLICT DO NOTHING"
+             ON CONFLICT DO NOTHING",
+            arriving()
         ),
         params![reader, id, now - FIRST_DAY],
     )?;
@@ -1358,9 +1378,10 @@ fn put_entries(
     let mut index = tx.prepare(INDEX)?;
     let mut show = tx.prepare(&format!(
         "INSERT INTO timeline (reader_id, entry_id, time, hidden)
-         SELECT s.reader_id, e.id, ?3, {HIDDEN}
+         SELECT s.reader_id, e.id, ?3, {}
          FROM source s JOIN reader r ON r.id = s.reader_id JOIN entry e ON e.id = ?2
-         WHERE s.feed_id = ?1 AND s.removed = 0 AND ?4 >= s.added_at - ?5"
+         WHERE s.feed_id = ?1 AND s.removed = 0 AND ?4 >= s.added_at - ?5",
+        arriving()
     ))?;
     for e in entries {
         let mut known = stored.exists(params![feed, e.id_in_feed])?;
@@ -1410,9 +1431,11 @@ fn put_entries(
     Ok(())
 }
 
-/// What a removed source left unseen leaves the timeline of the reader.
+/// What a removed source left unseen leaves the timeline of the reader. An
+/// article that it had brought first shows under the next source that has
+/// brought it.
 fn drop_unseen_of_removed(conn: &Connection, reader: i64) -> rusqlite::Result<()> {
-    conn.execute(
+    let dropped = conn.execute(
         "DELETE FROM timeline
          WHERE reader_id = ?1 AND seen IS NULL
            AND entry_id IN (SELECT t.entry_id FROM timeline t
@@ -1420,8 +1443,22 @@ fn drop_unseen_of_removed(conn: &Connection, reader: i64) -> rusqlite::Result<()
                             JOIN source s ON s.reader_id = t.reader_id AND s.feed_id = e.feed_id
                             WHERE t.reader_id = ?1 AND t.seen IS NULL AND s.removed = 1)",
         [reader],
-    )
-    .map(drop)
+    )?;
+    if dropped > 0 {
+        conn.execute(
+            &format!(
+                "UPDATE timeline SET hidden = h.hidden
+                 FROM (SELECT t.entry_id, {HIDDEN} AS hidden FROM timeline t
+                       JOIN entry e ON e.id = t.entry_id JOIN reader r ON r.id = t.reader_id
+                       WHERE t.reader_id = ?1 AND t.seen IS NULL AND t.hidden = {COPY}
+                         AND NOT EXISTS (SELECT 1 {TWINS}
+                                         AND (w.hidden <> {COPY} OR w.entry_id < t.entry_id))) h
+                 WHERE timeline.reader_id = ?1 AND timeline.entry_id = h.entry_id"
+            ),
+            [reader],
+        )?;
+    }
+    Ok(())
 }
 
 /// After entries have returned to unseen: those of a removed source leave,
@@ -2017,6 +2054,36 @@ mod tests {
     }
 
     #[test]
+    fn an_article_that_two_sources_bring_shows_once_under_the_first() {
+        let mut s = store();
+        let sorted = |mut names: Vec<String>| {
+            names.sort();
+            names
+        };
+        // b1 is the article a2 again, and comes when the source b is added.
+        let mut b = feed(vec![entry("b1", Some(NOW)), entry("b2", Some(NOW))]);
+        b.entries[0].link = Some("https://example.org/a2".into());
+        add(&mut s, "https://example.org/b", None, &b, NOW).unwrap();
+        assert_eq!(sorted(unseen(&s, ALL)), ["a1", "a2", "a3", "b2"]);
+        // a4 is the article b2 again, and comes with a later round of a.
+        let mut a = feed(vec![entry("a4", Some(NOW + HOUR))]);
+        a.entries[0].link = Some("https://example.org/b2".into());
+        fetched(&mut s, &a, NOW + HOUR);
+        assert_eq!(sorted(unseen(&s, ALL)), ["a1", "a2", "a3", "b2"]);
+        let sought = words::sought("b1").unwrap();
+        assert!(s.search(ME, ALL, &sought, true, None).unwrap().0.is_empty());
+
+        // The settings leave a copy hidden.
+        s.show_shorts(ME, true).unwrap();
+        assert_eq!(sorted(unseen(&s, ALL)), ["a1", "a2", "a3", "b2"]);
+        // An article that a removed source had brought first shows under the
+        // next one, unless it has been seen.
+        s.mark_seen(ME, &[id(&s, "a2")]).unwrap();
+        s.remove_source(ME, 2).unwrap();
+        assert_eq!(sorted(unseen(&s, ALL)), ["a1", "a3", "a4"]);
+    }
+
+    #[test]
     fn a_tag_narrows_a_view_to_the_sources_that_carry_it() {
         let mut s = store();
         s.add_folder(ME, "Photo").unwrap();
@@ -2538,7 +2605,8 @@ mod tests {
         fetched(&mut s, &feed(vec![again]), NOW);
         assert_eq!(unseen(&s, ALL), ["a2", "a3", "e1", "e2", "d9"]);
 
-        // Another source with the same link takes nothing over.
+        // Another source with the same link takes nothing over, and its entry
+        // is a copy of the article that the first one brought.
         let theirs = Entry {
             link: Some("https://example.org/a2".into()),
             ..entry("b1", Some(NOW))
@@ -2552,7 +2620,17 @@ mod tests {
         )
         .unwrap();
         fetched(&mut s, &feed(vec![entry("a2", Some(NOW - 2 * HOUR))]), NOW);
-        assert_eq!(unseen(&s, ALL), ["a2", "a3", "e1", "e2", "d9", "b1"]);
+        assert_eq!(unseen(&s, ALL), ["a2", "a3", "e1", "e2", "d9"]);
+        assert_eq!(
+            unseen(
+                &s,
+                View {
+                    source: Some(2),
+                    ..ALL
+                }
+            ),
+            [] as [&str; 0]
+        );
 
         // An entry with another headline and another time under the same
         // link is another entry, as a comic of the day gives each day.
@@ -2562,7 +2640,7 @@ mod tests {
         };
         fetched(&mut s, &feed(vec![next]), NOW);
         assert_eq!(seen(&s, ALL), ["a1"]);
-        assert_eq!(unseen(&s, ALL), ["a2", "a3", "e1", "e2", "d9", "b1", "n1"]);
+        assert_eq!(unseen(&s, ALL), ["a2", "a3", "e1", "e2", "d9", "n1"]);
     }
 
     #[test]

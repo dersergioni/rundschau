@@ -23,6 +23,7 @@ It is not a public service: nobody signs up, and every choice here serves the on
 - A folder in the side panel unfolds at the press of the arrow beside its name and shows its sources in the order of their names, each with the number of its unseen entries and as a link to its timeline. While a tag is chosen, a folder shows only the sources that carry it. A folder is folded at first, and each device keeps which ones the reader has unfolded.
 - A tag in the side panel narrows the timeline on the screen to the sources that carry it, and the title names both, as "Music · YouTube". From another view, and from the timeline of a source, it narrows the common timeline. The tag stays while the reader goes from folder to folder and from source to source, until a second press on it takes it away.
 - The Shorts of YouTube stay out of the timelines until the reader shows them on the page of the sources. The search finds them among the past entries.
+- An article that several sources bring stands once, under the source that brought it first, and the timeline of another of them does not show it. The search finds it once too. When the reader removes that source before the article is seen, it shows under the next one. Two links name one article when they differ only in the `utm_` marks by which sites count where their readers come from.
 - A timeline shows each entry as a card.
 - A timeline is chronological, with no ranking.
 - Each folder and each tag in the side panel has the number of its unseen entries, and so has the common timeline. The numbers follow the scrolling at once, and within a quarter of a minute what the feeds bring and what another device does. A folder is counted under the tag that narrows the timeline on the screen, and a tag in the folder on the screen, so each number tells what a press on the name opens.
@@ -94,7 +95,7 @@ It is not a public service: nobody signs up, and every choice here serves the on
 
 - A paywall mark, which the reader gives a source by hand and the cards of the source show
 - Hide rules, each of which keeps out the entries whose headline contains a given word
-- One card for the entries of several sources about the same event
+- One card for the entries of several sources about the same event, which link to different articles
 
 ## Open questions
 

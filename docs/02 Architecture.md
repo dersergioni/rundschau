@@ -50,7 +50,8 @@ Times are stored in UTC and shown in the time zone of the device.
 - While the reader searches, the timeline is closed and what the server finds stands in its place, so the reading position does not move. A new search gives up the one before it, and waits for the marks that the reader has made. The page itself finds the sources, whose names it has for the side panel. The address of the page has the words of the search.
 - The timeline of a folder shows the entries of the sources that are in it now, and a tag narrows a timeline to the sources that carry it now. The timeline of a source that the reader removes gives its place to the common one.
 - Every view leaves out the entries that carry the hidden mark. While the reader hides the Shorts of YouTube, the entries whose link begins with `https://www.youtube.com/shorts/` carry it: the mark is set when such an entry arrives and changed when the reader hides or shows the Shorts. The seen marks stay as they are, so the unseen ones come back unseen.
-- Kept for the search only are the entries of a new source that are older than its first 24 hours or carry no time, the hidden entries, and the unseen entries of a removed source.
+- An entry that arrives in the timeline of a reader while it holds an entry with the same link from another source of the reader is a copy, with a mark of its own that the settings leave as it is. A removed source counts, so an article seen under it does not come back. When the unseen entries of a removed source leave the timeline, the first copy of each of their articles loses the mark. A link loses its `utm_` parameters when the feed is read, since a site may order them differently in two of its feeds. A copy stays unseen and out of every view and the search.
+- Kept for the search only are the entries of a new source that are older than its first 24 hours or carry no time, the entries hidden by a setting, and the unseen entries of a removed source.
 - The timeline ends with a line that says nothing more has come. The last entries cannot pass the top edge, so the page reports every entry it shows once that line is on the screen. Those entries are dimmed the next time the page loads the view. A pull past the end is a turn of the wheel after it has rested, or a finger that moves up at the bottom of the page, once a touch. On a device set to reduce motion, the line across the end only comes and fades.
 
 ## Finding feeds
@@ -77,8 +78,8 @@ The server is written in Rust, with tokio, axum for HTTP, reqwest for fetching, 
 
 A hide rule marks the matching entries as hidden when they arrive, and the unseen ones when the rule is made.
 
-Matching puts the entries of several sources about the same event on one card, with one entry shown and the others folded under it. Its rules:
+Matching puts the entries of several sources about the same event, which link to different articles, on one card, with one entry shown and the others folded under it. Its rules:
 
 - A new entry joins only an unseen card that holds no entry of the same source.
-- Entries match when they link to the same article. Matching by the meaning of the text, through embeddings that also work across languages, comes only after a trial on collected entries finds more right matches than wrong ones.
+- Entries match by the meaning of the text, through embeddings that also work across languages, and only after a trial on collected entries finds more right matches than wrong ones.
 - An entry that joins after its card was shown, or after a press of "skip to newest", starts a card of its own, so that nothing becomes seen without having been shown.

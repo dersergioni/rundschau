@@ -5,6 +5,7 @@ A minimalist feed reader you host yourself: one binary, one SQLite file, reading
 rundschau, German for a review of the news, shows the entries of your RSS and Atom feeds as one timeline. You read it forward from the place where you stopped, and what you scroll past counts as seen.
 
 - Feeds found by the address of a site or a YouTube channel, each with how often it posts.
+- Each article once, whichever of your sources brings it.
 - Folders and tags, each with the number of its unseen entries. A folder unfolds into its sources, and each source has a timeline of its own.
 - A search as you type, which finds sources by their names and headlines by their words, in any form of the word in English, German and Russian.
 - Bookmarks.
