@@ -85,7 +85,7 @@ export function startLooks(place: HTMLElement, changed: () => void): LookSwitch 
   pictures.title = "Tiles with pictures";
   const forAll = element("button", "for-all", "For all");
   forAll.title = "Give every timeline this look";
-  place.append(pictures, forAll);
+  place.append(forAll, pictures);
   let shown = ALL;
 
   function draw(offered: boolean): void {

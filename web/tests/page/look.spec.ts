@@ -354,3 +354,37 @@ test("what a feed says is shown as text", async ({ page, reader }) => {
   await expect(page.getByText(`Remove ${markup}?`)).toBeVisible();
   expect(await page.evaluate(() => (window as { broken?: number }).broken)).toBeUndefined();
 });
+
+test("where the screen has room, the bar and the cards stay put when the look changes and the panel goes", async ({
+  page,
+  reader,
+}) => {
+  reader.entries(reader.source("News"), 20, 10);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(reader.url);
+  await expect(page.locator(".card")).toHaveCount(20);
+  const places = () =>
+    page.evaluate(() =>
+      ["#title", "#search", "#tools", "#looks", ".for-all", ".card"].map((part) => {
+        const box = document.querySelector(part)!.getBoundingClientRect();
+        return [part, box.left, box.right];
+      }),
+    );
+  const before = await places();
+  const look = page.getByRole("button", { name: "Pictures" });
+  const panel = page.getByRole("button", { name: "Side panel" });
+
+  // The bar keeps its places in both looks, with "For all" offered or not.
+  await look.click();
+  await expect(page.locator(".for-all")).toBeVisible();
+  expect((await places()).slice(0, 5)).toEqual(before.slice(0, 5));
+  await look.click();
+  expect(await places()).toEqual(before);
+
+  // The cards stand in the middle, and with the panel gone they are still there.
+  await panel.click();
+  await expect(panel).toHaveAttribute("aria-pressed", "false");
+  expect(await places()).toEqual(before);
+  const card = before[5];
+  expect(card[1] as number).toBeCloseTo(1440 - (card[2] as number), 0);
+});

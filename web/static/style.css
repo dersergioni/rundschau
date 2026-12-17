@@ -720,13 +720,20 @@ select {
     gap: 0;
   }
 
+  /* Here the bar has no room between its parts. */
+  .for-all {
+    margin-left: var(--apart);
+  }
+
   /* The theme and the version stand beside the button of the menu. */
   #theme {
     margin-left: calc((var(--control) + 16px) / 2);
   }
 }
 
+/* It stands apart from the words of the tools before it as they stand apart from each other: the bar has 8 px between its parts. */
 .for-all {
+  margin-left: calc(var(--apart) - 8px);
   font-size: 12px;
   font-weight: 400;
   color: var(--muted);
@@ -785,8 +792,8 @@ select {
   /*
    * The head is one row across the screen, the panel shown or hidden: the
    * name and the button above the panel's place, then the title of the view
-   * and its tools, which end where the cards end. The line under it reaches
-   * both edges of the screen.
+   * and its tools, which end at the right edge. Whatever the look, nothing
+   * in it moves. The line under it reaches both edges of the screen.
    */
   :root:not([data-door]) {
     /* The bar holds one row of controls, and the name beside it is as high, so that their lines meet. */
@@ -815,7 +822,6 @@ select {
       position: sticky;
       inset: 0 auto auto;
       padding-left: 16px;
-      padding-right: calc(100% - min(100%, var(--column)) + 16px);
       border-top: 0;
       border-bottom: 1px solid var(--line);
     }
@@ -825,11 +831,12 @@ select {
     }
 
     /*
-     * The place of "Undo" and "Read from here" and that of "Skip to newest"
-     * stay when their buttons go, so that the bar keeps its lines.
+     * The places of "Undo" and "Read from here", of "Skip to newest" and of
+     * "For all" stay when their buttons go, so that nothing in the bar moves.
      */
     .back > [hidden],
-    .newest[hidden] {
+    .newest[hidden],
+    .for-all[hidden] {
       display: block;
       visibility: hidden;
     }
@@ -854,6 +861,12 @@ select {
     body {
       display: grid;
       grid-template-columns: var(--panel) minmax(0, 1fr);
+    }
+
+    /* The cards stand in the middle of the screen where the panel leaves room, so that hiding it moves them no further than it must. */
+    #main,
+    #status {
+      margin-left: max(0px, (100% - var(--panel) - var(--column)) / 2);
     }
 
     #side {
@@ -901,7 +914,6 @@ select {
 
     #bar {
       padding-left: calc(var(--panel) + 16px);
-      padding-right: calc((100% - min(100%, var(--column))) / 2 + 16px);
     }
   }
 }
