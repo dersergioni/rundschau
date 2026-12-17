@@ -61,13 +61,18 @@ test("an entry whose article the reader has opened is fainter on its cards", asy
   await page.context().route("https://example.org/**", (route) => route.fulfill({ body: "" }));
   await page.goto(reader.url);
   const card = (headline: string) => page.locator(".card").filter({ hasText: headline });
+  const taken = (path: string) =>
+    page.waitForResponse((r) => r.request().method() === "PUT" && r.url().endsWith(path) && r.ok());
+  const opened = taken("/opened");
   const popup = page.waitForEvent("popup");
   await card("News 2").locator(".headline").click();
   await (await popup).close();
   await expect(page.locator(".card.opened .headline")).toHaveText(["News 2"]);
 
   // The server keeps the mark, for the other views and devices.
+  const bookmarked = taken("/bookmark");
   await bookmark(page, "News 2").click();
+  await Promise.all([opened, bookmarked]);
   await page.reload();
   await expect(card("News 2")).toHaveClass(/\bopened\b/);
   await page.getByRole("link", { name: "Bookmarks" }).click();
