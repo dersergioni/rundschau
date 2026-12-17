@@ -93,7 +93,6 @@ It is not a public service: nobody signs up, and every choice here serves the on
 
 ## Not built yet
 
-- A paywall mark, which the reader gives a source by hand and the cards of the source show
 - Hide rules, each of which keeps out the entries whose headline contains a given word
 - One card for the entries of several sources about the same event, which link to different articles
 
