@@ -18,7 +18,6 @@
   --ink: light-dark(#1c1f22, #e4e6e9);
   --muted: light-dark(#5a5f66, #a0a5ac);
   --line: light-dark(#a8acb1, #50555b);
-  --faint: light-dark(#93979d, #676c72);
   /* The ground of a field and of the place of a picture. */
   --fill: color-mix(in srgb, var(--line) 30%, transparent);
   --focus: light-dark(#044f67, #6aa9c4);
@@ -1054,9 +1053,10 @@ select {
   color: var(--muted);
 }
 
-/* An entry whose article the reader has opened steps back further. */
-.card.opened {
-  color: var(--faint);
+/* An entry whose article the reader has opened steps back further, as a whole, as far as the lines between the cards. */
+.card.opened,
+.card.opened .meta {
+  color: var(--line);
 }
 
 .headline {
@@ -1161,6 +1161,10 @@ select {
 
 .card.seen .picture {
   opacity: 0.5;
+}
+
+.card.opened .picture {
+  opacity: 0.25;
 }
 
 /* The description of an entry without a picture, in the place of the picture. */
