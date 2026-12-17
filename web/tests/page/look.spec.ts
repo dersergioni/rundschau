@@ -388,3 +388,42 @@ test("where the screen has room, the bar and the cards stay put when the look ch
   const card = before[5];
   expect(card[1] as number).toBeCloseTo(1440 - (card[2] as number), 0);
 });
+
+test("the place in the timeline stays when the side panel goes and comes, in both looks", async ({ page, reader }) => {
+  reader.entries(reader.source("News"), 200, 120);
+  const panel = page.getByRole("button", { name: "Side panel" });
+  // The page takes in a change at the next frame, before the screen shows it.
+  const settled = () =>
+    page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  // The number of the entry at the top edge.
+  const top = () =>
+    page.evaluate(() => {
+      const edge = document.getElementById("bar")!.getBoundingClientRect().bottom;
+      const card = [...document.querySelectorAll(".card")].find((c) => c.getBoundingClientRect().bottom > edge)!;
+      return Number(card.querySelector(".headline")!.textContent!.split(" ")[1]);
+    });
+  // Where the panel leaves the tiles as many in a line, and where it does not.
+  for (const width of [1440, 1180])
+    for (const pictures of [false, true]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(reader.url);
+      await expect(page.locator(".card").first()).toBeVisible();
+      if (pictures) await page.getByRole("button", { name: "Pictures" }).click();
+      // At once, as a wheel scrolls smoothly in some browsers.
+      await page.evaluate(() => window.scrollBy(0, 900));
+      await settled();
+      const at = await top();
+      const where = `${width} px, pictures: ${pictures}`;
+      expect(at, where).toBeGreaterThan(121);
+
+      // A line of tiles of another length begins a few entries earlier.
+      for (const pressed of ["false", "true"]) {
+        await panel.click();
+        await expect(panel).toHaveAttribute("aria-pressed", pressed);
+        await settled();
+        expect(at - (await top()), where).toBeGreaterThanOrEqual(0);
+        expect(at - (await top()), where).toBeLessThan(4);
+      }
+      if (pictures) await page.getByRole("button", { name: "Pictures" }).click();
+    }
+});

@@ -279,6 +279,10 @@ export function showTimeline({ folder, tag, source }: Scope, frame: Frame): Time
 
   /** Marks the cards that the scrolling has moved past the top edge. */
   function check(): void {
+    // WebKit moves the page itself when the column takes another width, and
+    // tells it as a scroll before the new width is observed. That move is
+    // the layout's, not the reader's: the row at the top edge goes back first.
+    fit();
     const top = frame.edge();
     let to = timeline.unseenFrom;
     while (to < rows.length && rows[to].getBoundingClientRect().bottom <= top) to++;
@@ -465,12 +469,13 @@ export function showTimeline({ folder, tag, source }: Scope, frame: Frame): Time
   );
   // A reading column of another width wraps the headlines anew, and has room for another number of tiles.
   let width = main.clientWidth;
-  const column = new ResizeObserver(() => {
+  function fit(): void {
     if (main.clientWidth === width) return;
     width = main.clientWidth;
     align();
     keep();
-  });
+  }
+  const column = new ResizeObserver(fit);
   column.observe(main);
   signal.addEventListener("abort", () => column.disconnect());
   // A typeface that arrives late wraps the headlines anew.
