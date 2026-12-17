@@ -5,7 +5,6 @@ import { sourceAt } from "./router.js";
 import { when } from "./time.js";
 import { inTurn } from "./turn.js";
 
-const OPENED = `<svg viewBox="0 0 18 18" role="img" aria-label="opened"><path d="M3.5 9.5l3.75 3.75 7.25-8" /></svg>`;
 const BOOKMARK = `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M5.25 3h7.5v12L9 12.1 5.25 15z" /></svg>`;
 
 /** A link that opens in a tab of its own. */
@@ -50,8 +49,8 @@ function media(card: Card): HTMLElement {
 /**
  * An entry in a list: its headline as a link to the article, its source as a
  * link to the timeline of that source, its time, a link to its discussion
- * when it has one, a sign once the reader has opened its article, and its
- * bookmark. In the look "compact" it is a row. In
+ * when it has one, and its bookmark. Once the reader has opened its article
+ * it is fainter. In the look "compact" it is a row. In
  * the look "pictures" it is a tile, with its picture or its description
  * above the headline. `tag` is the one that narrows the list.
  */
@@ -71,9 +70,7 @@ export function cardRow(card: Card, look: Look = "compact", tag: string | null =
     outside(discussion, card.discussion);
     meta.append(" · ", discussion);
   }
-  const opened = element("span", "opened");
-  opened.innerHTML = ` · ${OPENED}`;
-  const showOpened = () => (card.opened ? meta.append(opened) : opened.remove());
+  const showOpened = () => row.classList.toggle("opened", card.opened);
   // The headline and the picture open the article, with a click or the middle button.
   const opening = (event: MouseEvent) => {
     if (card.opened || event.button > 1 || !(event.target as Element).closest("a.headline, .media a")) return;

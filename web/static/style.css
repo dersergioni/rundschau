@@ -18,6 +18,7 @@
   --ink: light-dark(#1c1f22, #e4e6e9);
   --muted: light-dark(#5a5f66, #a0a5ac);
   --line: light-dark(#a8acb1, #50555b);
+  --faint: light-dark(#93979d, #676c72);
   /* The ground of a field and of the place of a picture. */
   --fill: color-mix(in srgb, var(--line) 30%, transparent);
   --focus: light-dark(#044f67, #6aa9c4);
@@ -1053,6 +1054,11 @@ select {
   color: var(--muted);
 }
 
+/* An entry whose article the reader has opened steps back further. */
+.card.opened {
+  color: var(--faint);
+}
+
 .headline {
   display: block;
   /* Whole pixels, so that the lines between the cards stay sharp. */
@@ -1068,16 +1074,6 @@ select {
   line-height: 20px;
   color: var(--muted);
   overflow-wrap: anywhere;
-}
-
-/* The sign of an opened article, as high as the letters beside it. */
-.meta .opened svg {
-  width: 1.1em;
-  height: 1.1em;
-  vertical-align: -0.2em;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.75;
 }
 
 /* Links that stand in every row, so the line under them is fainter than their words. */
