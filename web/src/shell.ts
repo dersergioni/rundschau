@@ -41,6 +41,7 @@ const part = (id: string) => document.getElementById(id)!;
 export function startShell(): void {
   const [side, bar, tools, main] = ["side", "bar", "tools", "main"].map(part);
   const menuButton = part("menu-button");
+  const foldersButton = part("folders-button");
   // The page ends above the bar at the lower edge of a narrow screen, however many lines the bar takes.
   new ResizeObserver(() => document.documentElement.style.setProperty("--bar", `${bar.offsetHeight}px`)).observe(bar);
   startTheme(part("theme") as HTMLButtonElement);
@@ -60,30 +61,37 @@ export function startShell(): void {
   let found: FoundView | null = null;
 
   const isOpen = () => side.classList.contains("open");
+  const wide = matchMedia("(min-width: 730px)");
+  // The button that opens the panel on this screen.
+  const opener = () => (wide.matches ? foldersButton : menuButton);
 
   /**
-   * On a narrow screen the folders lie over the page while the menu is open.
+   * The folders lie over the page while the panel is open: the menu of a
+   * narrow screen, and what the narrow panel of a wide screen leaves out.
    * What is under them is out of reach then: it takes no press and no focus,
    * and it does not scroll.
    */
   function open(menuIsOpen: boolean): void {
-    // The focus in a menu that closes goes back to its button.
+    // The focus in a panel that closes goes back to its button.
     const closes = !menuIsOpen && isOpen();
     const back = closes && part("menu").contains(document.activeElement);
     side.classList.toggle("open", menuIsOpen);
-    menuButton.setAttribute("aria-expanded", String(menuIsOpen));
+    for (const b of [menuButton, foldersButton]) b.setAttribute("aria-expanded", String(menuIsOpen));
     part("view").inert = menuIsOpen;
-    if (back) menuButton.focus();
+    if (back) opener().focus();
     if (closes) timeline?.watched();
   }
-  menuButton.onclick = () => open(!isOpen());
+  menuButton.onclick = foldersButton.onclick = () => open(!isOpen());
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || !isOpen()) return;
     open(false);
-    menuButton.focus();
+    opener().focus();
   });
-  // A screen that becomes wide has no menu, and its bar is at the top.
-  const wide = matchMedia("(min-width: 730px)");
+  // A press beside the panel over the page of a wide screen closes it.
+  document.addEventListener("pointerdown", (e) => {
+    if (isOpen() && wide.matches && !part("menu").contains(e.target as Node)) open(false);
+  });
+  // The menu of a narrow screen and the open panel of a wide one are not the same.
   wide.addEventListener("change", () => open(false));
   const head = side.querySelector(".top")!;
   startPanel(part("panel-button") as HTMLButtonElement);

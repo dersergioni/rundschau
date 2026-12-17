@@ -64,7 +64,7 @@ test("on a phone a long folder name takes more lines, and its number stays at th
   expect(account!.x).toBe(bookmarks!.x);
 });
 
-test("the reader hides the side panel and brings it back, and the row above stays as it is", async ({
+test("the reader narrows the side panel to its signs and widens it again, and the row above stays as it is", async ({
   page,
   reader,
 }) => {
@@ -99,6 +99,7 @@ test("the reader hides the side panel and brings it back, and the row above stay
     await expect(panel).toHaveAttribute("aria-pressed", "false");
     await expect(folder).toBeHidden();
     await expect(menu).toBeHidden();
+    await expect(page.getByRole("link", { name: "Bookmarks" })).toBeInViewport();
     expect(await left()).toBeLessThan(beside);
     expect(await row()).toEqual(shown);
     expect(await line()).toEqual([true, true]);
@@ -113,7 +114,7 @@ test("the reader hides the side panel and brings it back, and the row above stay
     expect(await row()).toEqual(shown);
   }
 
-  // A narrow screen has no panel to hide.
+  // A narrow screen has no panel to narrow.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(panel).toBeHidden();
   await expect(menu).toBeVisible();
@@ -431,4 +432,33 @@ test("the place in the timeline stays when the side panel goes and comes, in bot
       }
       if (pictures) await page.getByRole("button", { name: "Pictures" }).click();
     }
+});
+
+test("the narrow side panel lays the folders over the page until one is chosen, Escape or a press beside them", async ({
+  page,
+  reader,
+}) => {
+  reader.entries(reader.source("Photo story", reader.folder("Photo")), 3);
+  const folder = page.getByRole("link", { name: /^Photo(,|$)/ });
+  const folders = page.getByRole("button", { name: "Folders and tags" });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(reader.url);
+  await page.getByRole("button", { name: "Side panel" }).click();
+  await expect(folder).toBeHidden();
+
+  await folders.click();
+  await expect(folder).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(folder).toBeHidden();
+  await expect(folders).toBeFocused();
+
+  await folders.click();
+  await page.mouse.click(1000, 400);
+  await expect(folder).toBeHidden();
+
+  await folders.click();
+  await folder.click();
+  await expect(page.locator("#title")).toHaveText("Photo");
+  await expect(folder).toBeHidden();
+  await expect(page.locator(".card")).toHaveCount(3);
 });

@@ -42,12 +42,30 @@
       </div>
       <div id="menu">
         <div id="folders"></div>
+        <button id="folders-button" class="icon" aria-label="Folders and tags" aria-expanded="false">
+          <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 4.25h4.25l1.5 1.75h7.25v7.75h-13z" /></svg>
+        </button>
         <div id="tags"></div>
         <div class="foot">
           <nav aria-label="Pages">
-            <a href="/bookmarks">Bookmarks</a>
-            <a href="/sources">Sources</a>
-            <a href="/account">Account</a>
+            <a href="/bookmarks">
+              <svg class="sign" viewBox="0 0 18 18" aria-hidden="true"><path d="M5.25 3h7.5v12L9 12.1 5.25 15z" /></svg>
+              <span>Bookmarks</span>
+            </a>
+            <a href="/sources">
+              <svg class="sign" viewBox="0 0 18 18" aria-hidden="true">
+                <circle class="dot" cx="4.5" cy="13.5" r="1.25" />
+                <path d="M3.5 8.25a6.25 6.25 0 0 1 6.25 6.25M3.5 3.5a11 11 0 0 1 11 11" />
+              </svg>
+              <span>Sources</span>
+            </a>
+            <a href="/account">
+              <svg class="sign" viewBox="0 0 18 18" aria-hidden="true">
+                <circle cx="9" cy="6.25" r="2.75" />
+                <path d="M3.75 15a5.25 5.25 0 0 1 10.5 0" />
+              </svg>
+              <span>Account</span>
+            </a>
           </nav>
           <button id="theme" class="icon">
             <svg viewBox="0 0 18 18" aria-hidden="true">

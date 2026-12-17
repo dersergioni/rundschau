@@ -4,6 +4,8 @@ import { sourcesIn } from "./names.js";
 import { ALL, sourceAt, timelineAt } from "./router.js";
 import { timelineLink } from "./unseen.js";
 
+// The common timeline in the narrow side panel: its entries one under another.
+const ALL_SIGN = `<svg class="sign" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 4.5h12M3 9h12M3 13.5h12" /></svg>`;
 const UNFOLD = `<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M1 2.5 5.5 7 1 11.5" /></svg>`;
 
 /** The ids of the folders that show their sources. The browser keeps them, so each device has its own. */
@@ -254,7 +256,9 @@ export function startFolders(panel: HTMLElement, changed: () => Promise<void>): 
     const word = pressed || (focused instanceof HTMLButtonElement && panel.contains(focused) ? wordOf(focused)! : "");
     const common = element("nav");
     common.setAttribute("aria-label", "All folders");
-    common.append(link(null, "All"));
+    const all = link(null, "All");
+    all.insertAdjacentHTML("afterbegin", ALL_SIGN);
+    common.append(all);
     panel.replaceChildren(common, ...(editing ? editor() : links()));
     const buttons = [...panel.querySelectorAll("button")].filter((b) => !b.disabled);
     const named = (text: string) => buttons.find((b) => wordOf(b) === text);

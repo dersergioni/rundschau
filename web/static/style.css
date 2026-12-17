@@ -34,6 +34,8 @@
   /* The room between two controls side by side, so that two words read as two buttons. */
   --apart: 24px;
   --panel: 230px;
+  /* The side panel narrowed to its signs. */
+  --rail: calc(var(--control) + 16px);
   --column: 960px;
 }
 
@@ -256,8 +258,14 @@ select {
   background: var(--place);
 }
 
-/* Shown on a wide screen, where there is a side panel to hide. */
+/* Shown on a wide screen, where there is a side panel to narrow. */
 #panel-button {
+  display: none;
+}
+
+/* The signs of the links and the button of the folders belong to the narrow side panel. */
+#folders-button,
+#menu .sign {
   display: none;
 }
 
@@ -848,8 +856,8 @@ select {
     }
   }
 
-  /* The folders are in a panel at the side, unless the reader has hidden it. */
-  :root:not([data-panel="hidden"], [data-door]) {
+  /* The folders are in a panel at the side, unless the reader has narrowed it. */
+  :root:not([data-panel="narrow"], [data-door]) {
     body {
       display: grid;
       grid-template-columns: var(--panel) minmax(0, 1fr);
@@ -881,8 +889,12 @@ select {
     }
   }
 
-  /* With the panel hidden the view takes the width of the screen, its cards in the middle. */
-  :root[data-panel="hidden"]:not([data-door]) {
+  /*
+   * The narrow panel is a column of signs at the left edge, and the view
+   * takes the width of the screen, its cards in the middle where the column
+   * leaves room. The button of the folders lays the whole panel over the page.
+   */
+  :root[data-panel="narrow"]:not([data-door]) {
     #side {
       position: fixed;
       left: 0;
@@ -895,17 +907,100 @@ select {
       border-bottom-color: transparent;
     }
 
-    #menu {
-      display: none;
+    #bar {
+      padding-left: calc(var(--panel) + 16px);
     }
 
     #main,
     #status {
-      margin-inline: auto;
+      margin-right: auto;
+      margin-left: max(var(--rail), (100% - var(--column)) / 2);
     }
 
-    #bar {
-      padding-left: calc(var(--panel) + 16px);
+    #side:not(.open) {
+      #menu {
+        display: flex;
+        align-items: center;
+        right: auto;
+        width: var(--rail);
+        padding: 12px 0 8px;
+        border-right: 1px solid var(--line);
+      }
+
+      :is(#folders > :not(:first-child), #tags, .build) {
+        display: none;
+      }
+
+      #folders-button,
+      #menu .sign {
+        display: block;
+      }
+
+      #folders-button {
+        margin-top: 4px;
+      }
+
+      #menu nav {
+        display: grid;
+        justify-items: center;
+      }
+
+      #menu nav a {
+        flex-direction: column;
+        align-items: center;
+        gap: 0;
+        width: var(--control);
+        padding: 8px 0 4px;
+      }
+
+      #menu .sign {
+        width: 18px;
+        height: 18px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.5;
+        stroke-linejoin: round;
+        stroke-linecap: round;
+      }
+
+      #menu .sign .dot {
+        fill: currentColor;
+        stroke: none;
+      }
+
+      /* The words stay for those who hear the page. */
+      #menu a > span:not(.count) {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+
+      #menu a .count {
+        font-size: 11px;
+        line-height: 14px;
+      }
+
+      .foot {
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .foot nav {
+        flex: none;
+      }
+
+      #theme {
+        margin: 0;
+      }
+    }
+
+    #side.open #menu {
+      right: auto;
+      width: var(--panel);
+      border-right: 1px solid var(--line);
     }
   }
 }
