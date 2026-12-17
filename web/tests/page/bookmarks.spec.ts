@@ -56,6 +56,26 @@ test("an entry that is discussed elsewhere has a link to the discussion", async 
   await expect(card("Lobsters 2").getByRole("link", { name: "comments" })).toBeVisible();
 });
 
+test("an entry whose article the reader has opened carries a sign on its cards", async ({ page, reader }) => {
+  reader.entries(reader.source("News"), 3);
+  await page.context().route("https://example.org/**", (route) => route.fulfill({ body: "" }));
+  await page.goto(reader.url);
+  const card = (headline: string) => page.locator(".card").filter({ hasText: headline });
+  const popup = page.waitForEvent("popup");
+  await card("News 2").locator(".headline").click();
+  await (await popup).close();
+  await expect(card("News 2").getByRole("img", { name: "opened" })).toBeVisible();
+  await expect(card("News 2").locator(".meta")).toHaveText(/^News · [^·]+ · $/);
+  await expect(page.locator(".card .opened")).toHaveCount(1);
+
+  // The server keeps the mark, for the other views and devices.
+  await bookmark(page, "News 2").click();
+  await page.reload();
+  await expect(card("News 2").getByRole("img", { name: "opened" })).toBeVisible();
+  await page.getByRole("link", { name: "Bookmarks" }).click();
+  await expect(card("News 2").getByRole("img", { name: "opened" })).toBeVisible();
+});
+
 test("an entry whose bookmark is on its way stands in the list already", async ({ page, reader }) => {
   reader.entries(reader.source("News"), 2);
   await page.goto(reader.url);

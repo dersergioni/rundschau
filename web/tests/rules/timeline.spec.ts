@@ -13,6 +13,7 @@ function card(id: number, place: number | null = null): Card {
     place,
     unseen: place === null,
     bookmarked: false,
+    opened: false,
     description: "",
     picture: false,
     discussion: null,

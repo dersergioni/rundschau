@@ -16,6 +16,8 @@ export type Card = {
   /** Whether the entry waits in the timeline. One that is kept for the search only has no place there and does not wait. */
   unseen: boolean;
   bookmarked: boolean;
+  /** Whether the reader has opened the article from its card. */
+  opened: boolean;
   description: string;
   /** Whether the entry has a picture, or may have one, at `/api/entries/<id>/picture`. */
   picture: boolean;

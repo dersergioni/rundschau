@@ -20,6 +20,7 @@ pub use readers::{Account, Invited, SESSION_LASTS, Session, name_key};
 const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/001_schema.sql"),
     include_str!("../migrations/002_whole_words.sql"),
+    include_str!("../migrations/003_opened.sql"),
 ];
 
 /// The version of the schema that this program writes, kept in the file as
@@ -191,6 +192,8 @@ pub struct Card {
     /// kept for the search only has no place there and does not wait.
     pub unseen: bool,
     pub bookmarked: bool,
+    /// Whether the reader has opened the article from its card.
+    pub opened: bool,
     pub description: String,
     /// Whether the entry has a picture, or may have one on the page of its article.
     pub picture: bool,
@@ -267,7 +270,7 @@ const CARD: &str = "e.id, e.headline, e.link, s.title,
     e.description,
     (e.picture IS NOT NULL AND e.picture IS NOT e.picture_failed)
     OR e.page_picture IS NOT NULL OR (e.page_asked = 0 AND e.link IS NOT NULL),
-    e.discussion_link";
+    e.discussion_link, o.entry_id IS NOT NULL";
 
 /// The entries of a view: ?1 is the reader, ?2 the folder, ?3 the tag and ?4
 /// the source.
@@ -310,6 +313,7 @@ fn cards_in_view(which: &str) -> String {
     format!(
         "SELECT {CARD} {VIEW}
          LEFT JOIN bookmark b ON b.reader_id = t.reader_id AND b.entry_id = t.entry_id
+         LEFT JOIN opened o ON o.reader_id = t.reader_id AND o.entry_id = t.entry_id
          {IN_VIEW} {OF_VIEW} {which}"
     )
 }
@@ -477,6 +481,7 @@ impl Store {
                     description: r.get(9)?,
                     picture: r.get(10)?,
                     discussion: r.get(11)?,
+                    opened: r.get(12)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?)
@@ -614,17 +619,20 @@ impl Store {
 
     // Bookmarks
 
-    /// Bookmarks an entry. A bookmark that is there keeps its time.
-    pub fn bookmark(&mut self, reader: i64, id: i64, now: i64) -> Result<()> {
+    /// Fails unless the entry comes from a feed that the reader has or had as a source.
+    fn theirs(&self, reader: i64, id: i64) -> Result<()> {
         let theirs: bool = self.conn.query_row(
             "SELECT EXISTS (SELECT 1 FROM entry e JOIN source s ON s.feed_id = e.feed_id
                             WHERE s.reader_id = ?1 AND e.id = ?2)",
             [reader, id],
             |r| r.get(0),
         )?;
-        if !theirs {
-            return Err(Error::NotFound);
-        }
+        if theirs { Ok(()) } else { Err(Error::NotFound) }
+    }
+
+    /// Bookmarks an entry. A bookmark that is there keeps its time.
+    pub fn bookmark(&mut self, reader: i64, id: i64, now: i64) -> Result<()> {
+        self.theirs(reader, id)?;
         self.conn.execute(
             "INSERT OR IGNORE INTO bookmark (reader_id, entry_id, at) VALUES (?1, ?2, ?3)",
             [reader, id, now],
@@ -651,9 +659,20 @@ impl Store {
              JOIN entry e ON e.id = b.entry_id
              JOIN source s ON s.reader_id = b.reader_id AND s.feed_id = e.feed_id
              LEFT JOIN timeline t ON t.reader_id = b.reader_id AND t.entry_id = b.entry_id
+             LEFT JOIN opened o ON o.reader_id = b.reader_id AND o.entry_id = b.entry_id
              WHERE b.reader_id = ?1 ORDER BY b.at DESC, b.entry_id DESC"
         );
         self.cards(&sql, [reader])
+    }
+
+    /// Marks the entry as one whose article the reader has opened. The mark stays.
+    pub fn mark_opened(&mut self, reader: i64, id: i64) -> Result<()> {
+        self.theirs(reader, id)?;
+        self.conn.execute(
+            "INSERT OR IGNORE INTO opened (reader_id, entry_id) VALUES (?1, ?2)",
+            [reader, id],
+        )?;
+        Ok(())
     }
 
     // Search
@@ -678,6 +697,7 @@ impl Store {
              JOIN source s ON s.reader_id = ?1 AND s.feed_id = e.feed_id
              LEFT JOIN timeline t ON t.reader_id = s.reader_id AND t.entry_id = e.id
              LEFT JOIN bookmark b ON b.reader_id = s.reader_id AND b.entry_id = e.id
+             LEFT JOIN opened o ON o.reader_id = s.reader_id AND o.entry_id = e.id
              WHERE headline_index MATCH ?5 {OF_VIEW}
                  AND (?6 OR (t.seen IS NULL AND t.hidden = 0)) AND t.hidden IS NOT {COPY}
                  AND (e.time, e.id) < (?7, ?8)
@@ -2301,6 +2321,25 @@ mod tests {
     }
 
     #[test]
+    fn an_entry_whose_article_is_opened_carries_the_mark_on_every_card() {
+        let mut s = store();
+        s.mark_opened(ME, 2).unwrap();
+        s.mark_opened(ME, 2).unwrap();
+        assert!(matches!(s.mark_opened(ME, 9), Err(Error::NotFound)));
+        let opened = |cards: &[Card]| cards.iter().map(|c| c.opened).collect::<Vec<_>>();
+        assert_eq!(
+            opened(&s.unseen(ME, ALL, 0, 0).unwrap().0),
+            [false, true, false]
+        );
+        s.bookmark(ME, 2, NOW).unwrap();
+        assert_eq!(opened(&s.bookmarks(ME).unwrap()), [true]);
+        assert_eq!(
+            opened(&s.search(ME, ALL, "a2", true, None).unwrap().0),
+            [true]
+        );
+    }
+
+    #[test]
     fn a_picture_of_the_feed_that_fails_gives_way_to_that_of_the_page() {
         let mut s = store();
         let with = |address: &str| {
@@ -2862,12 +2901,14 @@ mod tests {
         };
         let f = feed(vec![titled]);
         add(&mut s, "https://example.org/a", None, &f, NOW).unwrap();
-        // The first schema had the stems alone.
-        let before = "UPDATE headline_index SET words = 'безопасн'; PRAGMA user_version = 1;";
-        s.conn.execute_batch(before).unwrap();
+        // The first schema had the stems alone, and none of the later tables.
+        let stems = "UPDATE headline_index SET words = 'безопасн'";
+        s.conn.execute_batch(stems).unwrap();
         let sought = words::sought("безопаснос").unwrap();
         let found = |s: &Store| s.search(ME, ALL, &sought, true, None).unwrap().0.len();
         assert_eq!(found(&s), 0);
+        let first = "DROP TABLE opened; PRAGMA user_version = 1;";
+        s.conn.execute_batch(first).unwrap();
 
         migrate(&mut s.conn).unwrap();
         index_headlines(&mut s.conn).unwrap();

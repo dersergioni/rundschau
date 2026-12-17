@@ -1070,6 +1070,16 @@ select {
   overflow-wrap: anywhere;
 }
 
+/* The sign of an opened article, as high as the letters beside it. */
+.meta .opened svg {
+  width: 1.1em;
+  height: 1.1em;
+  vertical-align: -0.2em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+}
+
 /* Links that stand in every row, so the line under them is fainter than their words. */
 .meta a,
 .name,

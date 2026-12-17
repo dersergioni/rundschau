@@ -293,6 +293,7 @@ impl Store {
             "session",
             "invitation",
             "bookmark",
+            "opened",
             "timeline",
             "source",
             "folder",

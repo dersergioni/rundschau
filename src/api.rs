@@ -48,6 +48,7 @@ pub fn router(app: Arc<App>) -> Router {
             "/api/entries/{id}/bookmark",
             put(bookmark).delete(unbookmark),
         )
+        .route("/api/entries/{id}/opened", put(opened))
         .route("/api/panel", get(panel))
         .route("/api/sources", get(sources).post(add_source))
         .route("/api/shorts", put(show_shorts))
@@ -571,6 +572,14 @@ async fn unbookmark(State(app): Shared, me: Session, Path(id): Path<i64>) -> Don
     done(
         app.store
             .run(move |store| store.unbookmark(me.reader, id))
+            .await,
+    )
+}
+
+async fn opened(State(app): Shared, me: Session, Path(id): Path<i64>) -> Done {
+    done(
+        app.store
+            .run(move |store| store.mark_opened(me.reader, id))
             .await,
     )
 }

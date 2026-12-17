@@ -44,6 +44,7 @@ It is not a public service: nobody signs up, and every choice here serves the on
 - The server downloads a picture when a page first shows it, makes it small and keeps it. It asks the page of an article for its picture at that moment too, once. The sites hear from the server and never from the reader's device.
 - An entry from a discussion site such as Lobsters or Hacker News is one card with two links, to the article and to the discussion. What such a feed puts in the place of a description is about the discussion and is not shown.
 - An entry can be bookmarked on its card, and the bookmarks make a list of their own, the last bookmarked first. In a timeline a bookmarked entry stands out as a whole. A bookmark stays when its source is removed.
+- An entry whose article the reader opens from its card, with a click on the headline or the picture, also with the middle button, carries a tick after its time, on every device. The tick stays. An article opened from the menu of the browser, as by a long press on a phone, leaves none.
 
 ## Search
 
@@ -79,7 +80,7 @@ It is not a public service: nobody signs up, and every choice here serves the on
 
 ## Readers
 
-- Each reader has sources, folders, a timeline with its seen marks, and bookmarks of their own, and sees nothing of another reader.
+- Each reader has sources, folders, a timeline with its seen marks, bookmarks and the ticks of the opened articles of their own, and sees nothing of another reader.
 - A reader signs in with a name and a password, once on each device. Names that differ only in the case of their letters are one name. The device stays signed in while it is used, and for 90 days after its last use.
 - On the account page a reader changes the password, which signs the other devices out, sees the devices that are signed in, and signs out one of them or all.
 - The server has an owner, its first reader. The owner invites a reader with a link that holds once, for a week, and the new reader chooses a name and a password there. There is no other way in.
