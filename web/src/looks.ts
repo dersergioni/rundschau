@@ -1,7 +1,7 @@
 import { element } from "./dom.js";
 import { ALL, Scope } from "./router.js";
 
-const PICTURES = `<svg viewBox="0 0 18 18" aria-hidden="true"><path class="frame" d="M2.75 3.25h12.5v11.5h-12.5z" /><path class="scene" d="M4.75 12.25l3.25-4 3.25 4zM13.25 6.5a1.25 1.25 0 1 1-2.5 0a1.25 1.25 0 1 1 2.5 0z" /></svg>`;
+const PICTURES = `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2.75 2.75h4.5v4.5h-4.5zM10.75 2.75h4.5v4.5h-4.5zM2.75 10.75h4.5v4.5h-4.5zM10.75 10.75h4.5v4.5h-4.5z" /></svg>`;
 
 /** How a timeline shows its entries: the headlines alone, or each with its picture and its description. */
 export type Look = "compact" | "pictures";

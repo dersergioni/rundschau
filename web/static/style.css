@@ -295,8 +295,9 @@ select {
   background-color: var(--ink);
 }
 
-/* The name of the view, in the head of a narrow screen. */
+/* The name of the view, in the head of a narrow screen. It ends where the signs of the buttons under it end. */
 #here {
+  padding-right: calc((var(--control) - 18px) / 2);
   overflow: hidden;
   font-size: 14px;
   font-weight: 700;
@@ -637,18 +638,9 @@ select {
   align-items: center;
 }
 
-#looks .frame {
-  stroke-linejoin: miter;
-}
-
-#looks [aria-pressed="true"] .frame {
+/* The sign of the switch is four tiles, filled while the pictures are shown. */
+#looks [aria-pressed="true"] path {
   fill: currentColor;
-}
-
-/* The mountain and the sun of a filled picture are cut out of it in the colour of the bar. */
-#looks [aria-pressed="true"] .scene {
-  fill: var(--bg);
-  stroke: var(--bg);
 }
 
 /*
