@@ -1460,7 +1460,7 @@ dependencies = [
 
 [[package]]
 name = "rundschau"
-version = "0.4.5-beta.1"
+version = "0.4.5"
 dependencies = [
  "argon2",
  "axum",
