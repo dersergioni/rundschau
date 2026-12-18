@@ -73,13 +73,3 @@ Once a day, and before a new version changes the schema, the server writes a cop
 ## Language
 
 The server is written in Rust, with tokio, axum for HTTP, reqwest for fetching, feed-rs for parsing, rusqlite for SQLite, and argon2 and sha2 for the hashes of the sign-in. feed-rs is kept in the repository with three changes: in Atom a feed with an empty or oddly typed text field is still read, and an escaped bracket in a text stays text, and in every format a feed gives its first 5000 entries at most, so that a huge feed does not take all the memory. The page is written in TypeScript without a framework.
-
-## Not built yet
-
-A hide rule marks the matching entries as hidden when they arrive, and the unseen ones when the rule is made.
-
-Matching puts the entries of several sources about the same event, which link to different articles, on one card, with one entry shown and the others folded under it. Its rules:
-
-- A new entry joins only an unseen card that holds no entry of the same source.
-- Entries match by the meaning of the text, through embeddings that also work across languages, and only after a trial on collected entries finds more right matches than wrong ones.
-- An entry that joins after its card was shown, or after a press of "skip to newest", starts a card of its own, so that nothing becomes seen without having been shown.
