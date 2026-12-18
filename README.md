@@ -18,7 +18,7 @@ What it is meant to do is in `docs/01 Functions.md`, how it is built in `docs/02
 
 ## Download
 
-Each version on the [Releases page](https://github.com/dersergioni/rundschau/releases) has the server for Linux on x86-64, built on Ubuntu 24.04: one file with the page inside, which runs after `chmod +x`. On other systems the server is built from the code. A version with `-beta` in its name is for trial.
+Each version on the [Releases page](https://github.com/dersergioni/rundschau/releases) has the server for Linux on x86-64, built on Ubuntu 24.04: one file with the page inside, which runs after `chmod +x`. It needs glibc 2.38 or later, as in Ubuntu 24.04 or Debian 13. On older systems, and on macOS and other Unix systems, the server is built from the code. A version with `-beta` in its name is for trial.
 
 ## Build and run
 
@@ -45,7 +45,7 @@ Five environment variables change the defaults:
 - `RUNDSCHAU_ADDRESS`: the public address of the server, such as `https://reader.example`, none by default. With it the server also answers requests that name it so, and prints its links with that address. With an `https` address a device shows the token of its session over HTTPS only.
 - `RUNDSCHAU_SECOND`: with any value, the server is a second one on the database of another, for example to try a version before it takes the place of the running one. It shows the page and takes what the readers do there. The feeds, the copies and the clearing of old pictures stay with the first server. It does not change the schema of the database, and does not start when its version needs another one.
 
-Once a day, and before a new version changes the schema of the database, the server copies the database into the folder beside it whose name ends in `.backups`, and keeps the last seven copies. To bring a copy back, stop the server, delete the files beside the database whose names end in `-wal` and `-shm` if they are there, and copy the copy over the database.
+Once a day, and before a new version changes the schema of the database, the server copies the database into the folder beside it whose name ends in `.backups`, and keeps the last seven copies, each named by the time it was made, in seconds since 1970. To bring a copy back, stop the server, delete the files beside the database whose names end in `-wal` and `-shm` if they are there, and copy the copy over the database.
 
 ## On a server
 
@@ -76,6 +76,8 @@ npm test --prefix web
 
 ## Layout
 
+- `build.rs`: compiles the page and lists its files for the server, and names the version and the commit.
+- `src/main.rs`: the start of the server, its settings from the environment, and the commands `link` and `version`.
 - `src/store.rs`, `src/store/readers.rs`: the database, every rule about what a timeline holds, and the thread that the store runs on, and the readers with their sessions and invitations.
 - `src/fetch.rs`: the fetcher.
 - `src/find.rs`: the finder of the feeds of a site.
@@ -89,7 +91,7 @@ npm test --prefix web
 - `src/api.rs`, `src/api/account.rs`: the HTTP interface and the files of the page, and the part of the interface for the sign-in, the account and the readers.
 - `migrations/`: the schema and its later changes, as numbered steps that run when the server starts.
 - `vendor/feed-rs`: feed-rs 3.1.0 with the changes to its code that `vendor/feed-rs.patch` shows, without the files that its tests read.
-- `web/src`: the page. `shell.ts` draws what every view shares, `folders.ts` the column of folders, `tags.ts` the tags under it, `unseen.ts` the numbers of unseen entries beside both, `panel.ts` narrows the side panel, `router.ts` gives each view its address, `door.ts` shows the sign-in and the page of an invitation, `account.ts` the account, `sources.ts` the sources, `bookmarks.ts` the bookmarks, `search.ts` the field that searches a timeline, `found.ts` what it finds, `names.ts` finds sources by their names, `card.ts` the row of an entry, `looks.ts` the looks of the timelines, `timeline/model.ts` holds the rules of a timeline and `timeline/view.ts` shows it. `api.ts` makes the calls to the server, and `turn.ts` keeps those about the marks of entries in order.
+- `web/src`: the page. `main.ts` starts it, `shell.ts` draws what every view shares, `folders.ts` the column of folders, `tags.ts` the tags under it, `unseen.ts` the numbers of unseen entries beside both, `panel.ts` narrows the side panel, `router.ts` gives each view its address, `door.ts` shows the sign-in and the page of an invitation, `account.ts` the account, `sources.ts` the sources, `bookmarks.ts` the bookmarks, `search.ts` the field that searches a timeline, `found.ts` what it finds, `names.ts` finds sources by their names, `card.ts` the row of an entry, `looks.ts` the looks of the timelines, `theme.ts` the colour theme, `time.ts` the times of the entries, `timeline/model.ts` holds the rules of a timeline and `timeline/view.ts` shows it. `api.ts` makes the calls to the server, and `turn.ts` keeps those about the marks of entries in order.
 - `web/static`: the files of the page that are served as they are. The typeface is JetBrains Mono, cut down to Latin and Cyrillic letters. Browsers keep its files for a year, so a new cut takes new file names.
 - `web/tests`: the tests of the page.
 

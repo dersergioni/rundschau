@@ -302,6 +302,20 @@ const TWINS: &str = "FROM source o
     CROSS JOIN timeline w ON w.reader_id = o.reader_id AND w.entry_id = d.id
     WHERE o.reader_id = r.id AND o.feed_id <> e.feed_id";
 
+/// An entry `d` of another source of the reader of `s`, a removed one too, that
+/// brings the article of the entry `e` and stands for it in the search: one in
+/// the timeline that is not a copy, or, where neither is in the timeline, the
+/// one that came first.
+fn found_twin() -> String {
+    format!(
+        "FROM source o
+        CROSS JOIN entry d ON d.feed_id = o.feed_id AND d.link = e.link
+        LEFT JOIN timeline w ON w.reader_id = o.reader_id AND w.entry_id = d.id
+        WHERE o.reader_id = s.reader_id AND o.feed_id <> e.feed_id
+            AND (w.hidden IS NOT NULL AND w.hidden <> {COPY} OR w.entry_id IS NULL AND d.id < e.id)"
+    )
+}
+
 /// How the entry `e` comes into the timeline of the reader `r`: as a copy when
 /// another source has brought its article, else as the settings have it.
 fn arriving() -> String {
@@ -690,6 +704,7 @@ impl Store {
         past: bool,
         before: Option<(i64, i64)>,
     ) -> Result<(Vec<Card>, bool)> {
+        let twin = found_twin();
         let sql = format!(
             "SELECT {CARD}
              FROM headline_index
@@ -700,6 +715,7 @@ impl Store {
              LEFT JOIN opened o ON o.reader_id = s.reader_id AND o.entry_id = e.id
              WHERE headline_index MATCH ?5 {OF_VIEW}
                  AND (?6 OR (t.seen IS NULL AND t.hidden = 0)) AND t.hidden IS NOT {COPY}
+                 AND (t.entry_id IS NOT NULL OR NOT EXISTS (SELECT 1 {twin}))
                  AND (e.time, e.id) < (?7, ?8)
              ORDER BY e.time DESC, e.id DESC LIMIT ?9"
         );
@@ -2101,6 +2117,27 @@ mod tests {
         s.mark_seen(ME, &[id(&s, "a2")]).unwrap();
         s.remove_source(ME, 2).unwrap();
         assert_eq!(sorted(unseen(&s, ALL)), ["a1", "a3", "a4"]);
+
+        // The search finds an article once, among the past entries too: the
+        // one in the timeline, else the one that came first.
+        let found = |s: &Store, words: &str| {
+            let sought = words::sought(words).unwrap();
+            let cards = s.search(ME, ALL, &sought, true, None).unwrap().0;
+            cards.into_iter().map(|c| c.headline).collect::<Vec<_>>()
+        };
+        assert!(found(&s, "b2").is_empty());
+        let old = |name: &str, link: &str| {
+            let mut e = entry(name, Some(NOW - 72 * HOUR));
+            e.link = Some(format!("https://example.org/{link}"));
+            e
+        };
+        let c = feed(vec![old("c1", "a2"), old("c2", "x")]);
+        add(&mut s, "https://example.org/c", None, &c, NOW).unwrap();
+        let d = feed(vec![old("d1", "x")]);
+        add(&mut s, "https://example.org/d", None, &d, NOW).unwrap();
+        assert!(found(&s, "c1").is_empty());
+        assert_eq!(found(&s, "c2"), ["c2"]);
+        assert!(found(&s, "d1").is_empty());
     }
 
     #[test]

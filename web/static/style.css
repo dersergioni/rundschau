@@ -705,6 +705,14 @@ select {
   }
 }
 
+/* It stands apart from the words of the tools before it as they stand apart from each other: the bar has 8 px between its parts. */
+.for-all {
+  margin-left: calc(var(--apart) - 8px);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
 /* A phone has no title in the bar: its signs follow the button of the menu, on the lowest line of the bar. */
 @media (max-width: 729.98px) {
   #bar {
@@ -721,14 +729,6 @@ select {
   #theme {
     margin-left: calc((var(--control) + 16px) / 2);
   }
-}
-
-/* It stands apart from the words of the tools before it as they stand apart from each other: the bar has 8 px between its parts. */
-.for-all {
-  margin-left: calc(var(--apart) - 8px);
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--muted);
 }
 
 /* "Undo" and "Read from here" share one place, as wide as the wider of them. */
