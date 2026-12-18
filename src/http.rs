@@ -67,7 +67,7 @@ impl Http {
                 if attempt.previous().len() >= REDIRECTS {
                     attempt.error("too many redirects")
                 } else if public_only && !names_public_host(attempt.url()) {
-                    attempt.error(NOT_PUBLIC)
+                    attempt.error(NotPublic)
                 } else {
                     attempt.follow()
                 }
@@ -95,12 +95,25 @@ impl Resolve for PublicOnly {
                 .filter(|address| is_public(address.ip()))
                 .collect();
             if public.is_empty() {
-                return Err(NOT_PUBLIC.into());
+                return Err(NotPublic.into());
             }
             Ok(Box::new(public.into_iter()) as Addrs)
         })
     }
 }
+
+/// The refusal of a host that is not public. The resolver and the redirect
+/// policy give it inside an error of reqwest, where `Failure` finds it.
+#[derive(Debug)]
+struct NotPublic;
+
+impl std::fmt::Display for NotPublic {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(NOT_PUBLIC)
+    }
+}
+
+impl std::error::Error for NotPublic {}
 
 /// False for an address written as a number that is not public. A host
 /// name passes here and is judged by `PublicOnly` when it is resolved.
@@ -216,9 +229,13 @@ impl From<reqwest::Error> for Failure {
         }
         // The first error says only that the request failed. The last one
         // in the chain says why.
-        let mut cause: &dyn std::error::Error = &e;
+        let mut cause: &(dyn std::error::Error + 'static) = &e;
         while let Some(deeper) = cause.source() {
             cause = deeper;
+        }
+        // A host that is not public will not be one at a later try either.
+        if cause.is::<NotPublic>() {
+            return Failure::gone(NOT_PUBLIC);
         }
         Failure::new(cause.to_string())
     }
@@ -344,17 +361,22 @@ async fn body_of(
     Ok(body)
 }
 
-/// The address `href` as a web link: an `http` or `https` address, written
-/// in full. An address from outside, which a feed, a site or a reader gives,
-/// passes here before the server asks it or shows it as a link.
+/// The address `href` as a web link, written in full. An address from
+/// outside, which a feed, a site or a reader gives, passes here before the
+/// server asks it or shows it as a link.
 pub fn web_link(href: &str) -> Option<String> {
     let url = Url::parse(href.trim()).ok()?;
-    let web = matches!(url.scheme(), "http" | "https");
-    if web && url.as_str().len() <= ADDRESS_BYTES {
+    if is_web_link(&url) {
         Some(url.into())
     } else {
         None
     }
+}
+
+/// Whether `url` is a web link: an `http` or `https` address of at most
+/// `ADDRESS_BYTES`.
+pub fn is_web_link(url: &Url) -> bool {
+    matches!(url.scheme(), "http" | "https") && url.as_str().len() <= ADDRESS_BYTES
 }
 
 /// The address `href` that is written on `page`, made whole, when it is a
@@ -548,5 +570,18 @@ mod tests {
                 .message,
             NAME_NOT_FOUND
         );
+    }
+
+    #[tokio::test]
+    async fn a_refused_address_is_gone_however_it_is_reached() {
+        let (http, site) = (Http::new(), site().await);
+        let by_number = format!("{site}/feed");
+        let by_name = by_number.replace("127.0.0.1", "localhost");
+        let at: SocketAddr = site.trim_start_matches("http://").parse().unwrap();
+        let named = Http::finding("feeds.example", at);
+        let away = format!("http://feeds.example:{}/away", at.port());
+        for (http, url) in [(&http, by_number), (&http, by_name), (&named, away)] {
+            assert!(failure(http, &url).await.gone, "{url}");
+        }
     }
 }

@@ -308,9 +308,13 @@ fn text_tag_tail(name: &str, after: &str) -> Option<usize> {
 /// What follows the closing tag of the element `name`, or nothing when it is never closed.
 fn after_closing<'a>(html: &'a str, name: &str) -> &'a str {
     for (at, _) in html.match_indices("</") {
-        let closes = html[at + 2..]
-            .get(..name.len())
-            .is_some_and(|n| n.eq_ignore_ascii_case(name));
+        let from_name = &html[at + 2..];
+        let Some(after_name) = from_name.get(name.len()..) else {
+            continue;
+        };
+        // The name ends there, as in `</script>` and unlike `</scripts>`.
+        let closes = from_name[..name.len()].eq_ignore_ascii_case(name)
+            && after_name.starts_with(|c: char| c.is_whitespace() || c == '/' || c == '>');
         if closes {
             return html[at..].find('>').map_or("", |end| &html[at + end + 1..]);
         }
@@ -466,6 +470,13 @@ mod tests {
             "Text"
         );
         assert_eq!(plain("Shown<script>never closed", Html), "Shown");
+    }
+
+    #[test]
+    fn a_script_ends_only_at_its_own_closing_tag() {
+        assert_eq!(plain("<script>a</scripts>b</script >Text", Html), "Text");
+        let styled = "<style></styles><img src=a.jpg></style><img src=b.jpg>";
+        assert_eq!(first_picture(styled).as_deref(), Some("b.jpg"));
     }
 
     #[test]

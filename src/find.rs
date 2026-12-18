@@ -12,7 +12,7 @@ use tokio::time::timeout;
 use crate::App;
 use crate::feed::{self, Feed};
 use crate::fetch::{self, BODY_LIMIT, Fetched};
-use crate::http::{self, Failure, Http};
+use crate::http::{self, Failure, Http, is_web_link};
 use crate::store::Validators;
 use crate::text::declared_feeds;
 
@@ -90,6 +90,11 @@ pub async fn find(app: &Arc<App>, address: &str, now: i64) -> Result<Vec<Found>,
         return Err(Failure::new("the address broke the parser"));
     };
     if let Ok(feed) = given {
+        // The feed is offered at its address after the redirects, which may
+        // be too long to add.
+        if !is_web_link(&from) {
+            return Err(Failure::new("the address of the feed is too long"));
+        }
         return Ok(vec![describe(from, Origin::Given, &feed, now)]);
     }
 
@@ -101,14 +106,19 @@ pub async fn find(app: &Arc<App>, address: &str, now: i64) -> Result<Vec<Found>,
         .collect())
 }
 
-/// The addresses at which to look for the feeds of a page: those that the
-/// page declares, else the common ones of its site.
+/// The addresses at which to look for the feeds of a page: the web links
+/// that the page declares, each once, else the common ones of its site.
 fn candidates(page: &[u8], from: &Url) -> (Origin, Vec<Url>) {
-    let declared = unique_web(
-        declared_feeds(&String::from_utf8_lossy(page))
-            .iter()
-            .filter_map(|href| from.join(href).ok()),
-    );
+    let mut seen = HashSet::new();
+    let mut declared = Vec::new();
+    for href in declared_feeds(&String::from_utf8_lossy(page)) {
+        if let Ok(url) = from.join(&href)
+            && is_web_link(&url)
+            && seen.insert(url.clone())
+        {
+            declared.push(url);
+        }
+    }
     if !declared.is_empty() {
         return (Origin::Declared, declared);
     }
@@ -168,19 +178,6 @@ fn without_twins(feeds: Vec<(Url, Feed)>) -> Vec<(Url, Feed)> {
 /// What tells an entry from another in every form of its feed.
 fn link_or_headline(entry: &feed::Entry) -> &str {
     entry.link.as_deref().unwrap_or(&entry.headline)
-}
-
-/// The web addresses among `addresses`, each once, in their order.
-fn unique_web(addresses: impl Iterator<Item = Url>) -> Vec<Url> {
-    let mut seen = HashSet::new();
-    let mut kept = Vec::new();
-    for url in addresses {
-        let web = matches!(url.scheme(), "http" | "https");
-        if web && seen.insert(url.clone()) {
-            kept.push(url);
-        }
-    }
-    kept
 }
 
 fn describe(url: Url, origin: Origin, feed: &Feed, now: i64) -> Found {
@@ -249,7 +246,13 @@ fn kind(url: &Url, title: &str) -> Kind {
 
 #[cfg(test)]
 mod tests {
+    use axum::Router;
+    use axum::response::Redirect;
+    use axum::routing::get;
+
     use super::*;
+    use crate::store::{Handle, Store};
+    use crate::testing::{self, FEED, no_pictures, serve};
 
     fn feed(title: &str, times: &[Option<i64>]) -> Feed {
         Feed {
@@ -269,6 +272,44 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn a_declared_feed_is_asked_only_when_it_can_be_added() {
+        let from = Url::parse("https://example.org/blog/").unwrap();
+        let declares = |href: &str| {
+            format!(r#"<link rel="alternate" type="application/rss+xml" href="{href}">"#)
+        };
+        let too_long = format!("/{}", "a".repeat(http::ADDRESS_BYTES));
+        let page = [&too_long, "ftp://example.org/feed", "feed", "/blog/feed"].map(declares);
+        let (origin, asked) = candidates(page.concat().as_bytes(), &from);
+        assert_eq!(origin, Origin::Declared);
+        assert_eq!(asked, [from.join("feed").unwrap()]);
+
+        // A page that declares no such feed leads to the common addresses.
+        let (origin, _) = candidates(declares(&too_long).as_bytes(), &from);
+        assert_eq!(origin, Origin::Common);
+    }
+
+    #[tokio::test]
+    async fn a_given_feed_at_an_address_too_long_to_add_is_refused() {
+        let too_long = format!("/{}", "a".repeat(http::ADDRESS_BYTES));
+        let site = serve(
+            Router::new()
+                .route(
+                    "/feed",
+                    get(move || async move { Redirect::temporary(&too_long) }),
+                )
+                .fallback(|| async { FEED }),
+        )
+        .await;
+        let store = Handle::start(Store::open(":memory:").unwrap());
+        let app = testing::app(store, Http::local(), no_pictures(), None);
+        let found = find(&app, &format!("{site}/feed"), 0).await;
+        assert_eq!(
+            found.unwrap_err().message,
+            "the address of the feed is too long"
+        );
     }
 
     #[test]
