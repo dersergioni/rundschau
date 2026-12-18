@@ -96,9 +96,3 @@ It is not a public service: nobody signs up, and every choice here serves the on
 
 - Hide rules, each of which keeps out the entries whose headline contains a given word
 - One card for the entries of several sources about the same event, which link to different articles
-
-## Open questions
-
-- Feeds for sites that have none, through RSSHub or a similar service
-- Whether the numbers in the side panel count what a press on a folder or a tag opens, as now, or always everything unseen in it. Now the folders have no numbers while a tag without unseen entries is chosen
-- How a hide rule treats word forms, and whether removing a rule brings its entries back

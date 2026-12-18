@@ -14,7 +14,7 @@ rundschau, German for a review of the news, shows the entries of your RSS and At
 - Import and export of the sources as OPML.
 - A copy of the database every day.
 
-What it is meant to do is in `docs/01 Functions.md`, how it is built in `docs/02 Architecture.md`, and what comes next in `docs/03 Tasks.md`.
+What it is meant to do is in `docs/01 Functions.md`, and how it is built in `docs/02 Architecture.md`.
 
 ## Download
 
