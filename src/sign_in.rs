@@ -14,7 +14,7 @@ use tokio::sync::Semaphore;
 pub const PASSWORD_CHARS: usize = 8;
 pub const PASSWORD_BYTES: usize = 1000;
 
-/// An invitation holds for this many seconds.
+/// An invitation expires after this many seconds.
 pub const INVITATION_LASTS: i64 = 7 * 24 * 60 * 60;
 
 /// After this many tries in a row without the right password, the one who
@@ -30,37 +30,35 @@ static TURNS: Semaphore = Semaphore::const_new(2);
 pub fn new_token() -> String {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).expect("the system gives random bytes");
-    hex(&bytes)
+    crate::hex(&bytes)
 }
 
 /// What the file keeps of a token: the token cannot be made from it.
 pub fn token_hash(token: &str) -> String {
-    hex(&Sha256::digest(token.as_bytes()))
-}
-
-pub fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    crate::hex(&Sha256::digest(token.as_bytes()))
 }
 
 /// What the file keeps of a password.
 pub async fn password_hash(password: String) -> String {
-    slowly(move || hash(&password)).await
+    in_turn(move || hash(&password)).await
 }
 
 /// The hash of a password that nobody has.
 static NOBODY: LazyLock<String> = LazyLock::new(|| hash(&new_token()));
 
-/// Whether the password is the one with the hash. Without a hash, when
-/// nobody has the name that was tried, the answer is no and takes as long.
-pub async fn password_is(password: String, hash: Option<String>) -> bool {
-    slowly(move || {
-        let known = hash.is_some();
-        let hash = hash.unwrap_or_else(|| NOBODY.clone());
-        let right = PasswordHash::new(&hash).is_ok_and(|hash| {
-            Argon2::default()
-                .verify_password(password.as_bytes(), &hash)
-                .is_ok()
-        });
+/// Whether the password is the one whose hash is stored. Without a stored
+/// hash, when nobody has the name that was tried, the answer is no and
+/// takes as long.
+pub async fn password_is(password: String, stored: Option<String>) -> bool {
+    in_turn(move || {
+        let known = stored.is_some();
+        let hash = stored.unwrap_or_else(|| NOBODY.clone());
+        let right = match PasswordHash::new(&hash) {
+            Ok(parsed) => Argon2::default()
+                .verify_password(password.as_bytes(), &parsed)
+                .is_ok(),
+            Err(_) => false,
+        };
         known && right
     })
     .await
@@ -75,9 +73,13 @@ fn hash(password: &str) -> String {
 
 /// Runs the work in its turn, off the threads that serve requests. The turn
 /// lasts as long as the work, also when the request is dropped meanwhile.
-async fn slowly<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
-    let turn = TURNS.acquire().await;
+async fn in_turn<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+    let turn = TURNS
+        .acquire()
+        .await
+        .expect("the semaphore is never closed");
     tokio::task::spawn_blocking(move || {
+        // The thread holds the turn until the work ends.
         let _turn = turn;
         work()
     })
@@ -87,30 +89,43 @@ async fn slowly<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) ->
 
 /// Counts the tries of a password: for each name at the sign-in, and for
 /// each reader who changes the password.
-pub struct Tries<K>(Mutex<HashMap<K, (u32, i64)>>);
+pub struct Tries<K> {
+    counts: Mutex<HashMap<K, Count>>,
+}
 
+/// The tries in a row without the right password, and the time of the last one.
+#[derive(Default)]
+struct Count {
+    tries: u32,
+    last: i64,
+}
+
+// Written out: a derive would ask every key type for a default as well.
 impl<K> Default for Tries<K> {
     fn default() -> Self {
-        Tries(Mutex::default())
+        Tries {
+            counts: Mutex::default(),
+        }
     }
 }
 
 impl<K: Eq + Hash> Tries<K> {
     /// Takes one try, when one is left.
     pub fn take(&self, who: K, now: i64) -> bool {
-        let mut tries = self.0.lock().unwrap();
-        tries.retain(|_, (_, last)| now - *last < PAUSE);
-        let (count, last) = tries.entry(who).or_default();
-        if *count >= TRIES {
+        let mut counts = self.counts.lock().unwrap();
+        counts.retain(|_, count| now - count.last < PAUSE);
+        let count = counts.entry(who).or_default();
+        if count.tries >= TRIES {
             return false;
         }
-        (*count, *last) = (*count + 1, now);
+        count.tries += 1;
+        count.last = now;
         true
     }
 
     /// The right password was given, and all the tries are there again.
-    pub fn right(&self, who: &K) {
-        self.0.lock().unwrap().remove(who);
+    pub fn reset(&self, who: &K) {
+        self.counts.lock().unwrap().remove(who);
     }
 }
 
@@ -129,14 +144,21 @@ pub fn device(user_agent: &str) -> String {
     } else {
         "A browser"
     };
-    let system = ["iPhone", "iPad", "Android", "Windows", "Linux"]
-        .into_iter()
-        .find(|system| has(&[system]))
-        .or(has(&["Macintosh"]).then_some("Mac"));
-    match system {
-        Some(system) => format!("{browser} on {system}"),
-        None => browser.to_string(),
+    // What the browser says of the system, and what the list calls it.
+    let systems = [
+        ("iPhone", "iPhone"),
+        ("iPad", "iPad"),
+        ("Android", "Android"),
+        ("Windows", "Windows"),
+        ("Linux", "Linux"),
+        ("Macintosh", "Mac"),
+    ];
+    for (mark, name) in systems {
+        if user_agent.contains(mark) {
+            return format!("{browser} on {name}");
+        }
     }
+    browser.to_string()
 }
 
 #[cfg(test)]
@@ -161,7 +183,7 @@ mod tests {
         static MOST: AtomicU32 = AtomicU32::new(0);
 
         for _ in 0..6 {
-            let request = tokio::spawn(slowly(|| {
+            let request = tokio::spawn(in_turn(|| {
                 MOST.fetch_max(AT_WORK.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
                 std::thread::sleep(Duration::from_millis(300));
                 AT_WORK.fetch_sub(1, Ordering::SeqCst);
@@ -169,7 +191,7 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
             request.abort();
         }
-        slowly(|| ()).await;
+        in_turn(|| ()).await;
         assert!(MOST.load(Ordering::SeqCst) <= 2, "{MOST:?} at once");
     }
 
@@ -197,7 +219,7 @@ mod tests {
         assert!(!tries.take("ada", PAUSE - 1));
         assert!(tries.take("ada", PAUSE));
 
-        tries.right(&"ada");
+        tries.reset(&"ada");
         for _ in 0..TRIES {
             assert!(tries.take("ada", PAUSE));
         }

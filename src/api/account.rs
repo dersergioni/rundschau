@@ -2,43 +2,21 @@
 
 use std::sync::Arc;
 
+use axum::Json;
 use axum::extract::{FromRequestParts, Path, Request, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post, put};
-use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 
-use super::{Done, Error, Reply, Shared, bad, done, name};
+use super::{Done, Error, Reply, Shared, bad, checked_name};
 use crate::sign_in::{self, INVITATION_LASTS, PASSWORD_BYTES, PASSWORD_CHARS};
 use crate::store::{self, Account, Invited, SESSION_LASTS, Session, name_key};
-use crate::text::NAME_CHARS;
-use crate::{App, now};
+use crate::{App, NAME_CHARS, now};
 
 /// The cookie in which a device keeps the token of its session.
 const COOKIE: &str = "session";
-
-/// What a device asks before it is signed in.
-pub fn open() -> Router<Arc<App>> {
-    Router::new()
-        .route("/api/sign-in", post(sign_in))
-        .route("/api/invitations/{token}", get(invited).post(accept))
-}
-
-/// What a reader asks about the account.
-pub fn own() -> Router<Arc<App>> {
-    Router::new()
-        .route("/api/sign-out", post(sign_out))
-        .route("/api/account", get(account))
-        .route("/api/account/password", put(change_password))
-        .route("/api/devices", delete(sign_out_everywhere))
-        .route("/api/devices/{id}", delete(sign_out_device))
-        .route("/api/readers", post(invite))
-        .route("/api/readers/{id}", delete(remove_reader))
-        .route("/api/readers/{id}/invitation", post(invite_again))
-}
 
 /// Lets a request through when it comes with the token of a session, and
 /// tells the handler whose session it is.
@@ -46,13 +24,20 @@ pub async fn signed_in(State(app): Shared, mut request: Request, next: Next) -> 
     let Some(token) = token(request.headers()) else {
         return not_signed_in();
     };
-    let (hash, now) = (sign_in::token_hash(&token), now());
-    match app.store.run(move |store| store.session(&hash, now)).await {
+    let token_hash = sign_in::token_hash(&token);
+    let now = now();
+    let found = app
+        .store
+        .run(move |store| store.session(&token_hash, now))
+        .await;
+    match found {
         Ok(Some(session)) => {
             request.extensions_mut().insert(session);
             let mut response = next.run(request).await;
-            let answered = response.headers().contains_key(header::SET_COOKIE);
-            if session.renewed && !answered {
+            // A handler that sets the cookie itself, as the sign-out does,
+            // has the last word.
+            let sets_cookie = response.headers().contains_key(header::SET_COOKIE);
+            if session.renewed && !sets_cookie {
                 response
                     .headers_mut()
                     .insert(header::SET_COOKIE, keep(&app, &token));
@@ -65,10 +50,10 @@ pub async fn signed_in(State(app): Shared, mut request: Request, next: Next) -> 
 }
 
 /// The session that `signed_in` found for the request.
-impl<S: Sync> FromRequestParts<S> for Session {
+impl FromRequestParts<Arc<App>> for Session {
     type Rejection = Response;
 
-    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Session, Response> {
+    async fn from_request_parts(parts: &mut Parts, _: &Arc<App>) -> Result<Session, Response> {
         let session = parts.extensions.get::<Session>().copied();
         session.ok_or_else(not_signed_in)
     }
@@ -78,50 +63,61 @@ fn not_signed_in() -> Response {
     Error(StatusCode::UNAUTHORIZED, "not signed in".into()).into_response()
 }
 
+/// The token in the cookie of the session, when the request has one. A
+/// request may have several Cookie headers, each with several cookies.
 fn token(headers: &HeaderMap) -> Option<String> {
-    let cookies = headers.get_all(header::COOKIE).into_iter();
-    cookies
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|cookies| cookies.split(';'))
-        .find_map(|cookie| cookie.trim().strip_prefix(COOKIE)?.strip_prefix('='))
-        .map(str::to_string)
+    for value in headers.get_all(header::COOKIE) {
+        let Ok(cookies) = value.to_str() else {
+            continue;
+        };
+        for cookie in cookies.split(';') {
+            if let Some(rest) = cookie.trim().strip_prefix(COOKIE)
+                && let Some(token) = rest.strip_prefix('=')
+            {
+                return Some(token.to_string());
+            }
+        }
+    }
+    None
 }
 
-/// Tells the device to keep the token for as long as a session lasts, to
-/// show it to this server only, over HTTPS when the readers come over it,
-/// and to keep it from the scripts of a page.
+/// Tells the device to keep the token for as long as a session lasts.
 fn keep(app: &App, token: &str) -> HeaderValue {
     cookie(app, token, SESSION_LASTS)
 }
 
+/// Tells the device to drop the token.
 fn forget(app: &App) -> HeaderValue {
     cookie(app, "", 0)
 }
 
+/// The cookie with the token, kept for `seconds`. The device shows it to
+/// this server only, over HTTPS when the readers come over it, and keeps it
+/// from the scripts of a page.
 fn cookie(app: &App, token: &str, seconds: i64) -> HeaderValue {
     let secure = app.address.as_ref().is_some_and(|a| a.secure);
-    let only = if secure { "; Secure" } else { "" };
+    let https_only = if secure { "; Secure" } else { "" };
     let cookie =
-        format!("{COOKIE}={token}; Max-Age={seconds}; Path=/; HttpOnly; SameSite=Lax{only}");
+        format!("{COOKIE}={token}; Max-Age={seconds}; Path=/; HttpOnly; SameSite=Lax{https_only}");
     HeaderValue::from_str(&cookie).expect("a token is letters and digits")
 }
 
-/// The answer to a device that is now signed in, or signed out.
-fn with(cookie: HeaderValue) -> Response {
+/// The answer to a device that is now signed in, or signed out: 204 No
+/// Content with the cookie.
+fn answer_with_cookie(cookie: HeaderValue) -> Response {
     (StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response()
 }
 
-/// A token for the device of the request, its hash, and the name of the device.
-fn new_session(headers: &HeaderMap) -> (String, String, String) {
-    let token = sign_in::new_token();
-    let said = headers.get(header::USER_AGENT);
-    let device = sign_in::device(said.and_then(|value| value.to_str().ok()).unwrap_or(""));
-    let hash = sign_in::token_hash(&token);
-    (token, hash, device)
+/// What to call the device of the request in the list of the reader's devices.
+fn device_of(headers: &HeaderMap) -> String {
+    let user_agent = headers
+        .get(header::USER_AGENT)
+        .and_then(|value| value.to_str().ok());
+    sign_in::device(user_agent.unwrap_or(""))
 }
 
 /// A password as the reader typed it.
-fn password(typed: String) -> Result<String, Error> {
+fn checked_password(typed: String) -> Result<String, Error> {
     if typed.chars().count() < PASSWORD_CHARS {
         Err(bad(format!(
             "a password has at least {PASSWORD_CHARS} characters"
@@ -141,12 +137,12 @@ fn too_many_tries() -> Error {
 }
 
 #[derive(Deserialize)]
-struct SignIn {
+pub struct SignIn {
     name: String,
     password: String,
 }
 
-async fn sign_in(
+pub async fn sign_in_with_password(
     State(app): Shared,
     headers: HeaderMap,
     Json(typed): Json<SignIn>,
@@ -156,91 +152,101 @@ async fn sign_in(
     if typed.name.chars().count() > NAME_CHARS || typed.password.len() > PASSWORD_BYTES {
         return Err(wrong());
     }
-    let (name, now) = (name_key(&typed.name), now());
-    if !app.sign_in_tries.take(name.clone(), now) {
+    let key = name_key(&typed.name);
+    let now = now();
+    if !app.sign_in_tries.take(key.clone(), now) {
         return Err(too_many_tries());
     }
-    let named = name.clone();
-    let known = app.store.run(move |store| store.password_of(&named));
-    let (reader, hash) = known.await?.unzip();
-    let right = sign_in::password_is(typed.password, hash).await;
-    let (true, Some(reader)) = (right, reader) else {
-        return Err(wrong());
-    };
-    app.sign_in_tries.right(&name);
-
-    let (token, hash, device) = new_session(&headers);
-    app.store
-        .run(move |store| store.sign_in(reader, &hash, &device, now))
+    let name = typed.name;
+    let known = app
+        .store
+        .run(move |store| store.reader_and_password(&name))
         .await?;
-    Ok(with(keep(&app, &token)))
+    // A name that nobody has is checked against a hash all the same, so the
+    // time of the answer does not tell which names exist.
+    let (reader, stored) = known.unzip();
+    let right = sign_in::password_is(typed.password, stored).await;
+    let reader = match reader {
+        Some(reader) if right => reader,
+        _ => return Err(wrong()),
+    };
+    app.sign_in_tries.reset(&key);
+
+    let token = sign_in::new_token();
+    let token_hash = sign_in::token_hash(&token);
+    let device = device_of(&headers);
+    app.store
+        .run(move |store| store.sign_in(reader, &token_hash, &device, now))
+        .await?;
+    Ok(answer_with_cookie(keep(&app, &token)))
 }
 
-async fn sign_out(State(app): Shared, me: Session) -> Result<Response, Error> {
+pub async fn sign_out(State(app): Shared, me: Session) -> Result<Response, Error> {
     app.store
         .run(move |store| store.sign_out(me.reader, me.id))
         .await?;
-    Ok(with(forget(&app)))
+    Ok(answer_with_cookie(forget(&app)))
 }
 
-async fn sign_out_everywhere(State(app): Shared, me: Session) -> Result<Response, Error> {
+pub async fn sign_out_everywhere(State(app): Shared, me: Session) -> Result<Response, Error> {
     app.store
         .run(move |store| store.sign_out_everywhere(me.reader))
         .await?;
-    Ok(with(forget(&app)))
+    Ok(answer_with_cookie(forget(&app)))
 }
 
-async fn sign_out_device(State(app): Shared, me: Session, Path(id): Path<i64>) -> Done {
-    done(
-        app.store
-            .run(move |store| store.sign_out(me.reader, id))
-            .await,
-    )
+pub async fn sign_out_device(State(app): Shared, me: Session, Path(id): Path<i64>) -> Done {
+    app.store
+        .run(move |store| store.sign_out(me.reader, id))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
-async fn account(State(app): Shared, me: Session) -> Reply<Account> {
+pub async fn account(State(app): Shared, me: Session) -> Reply<Account> {
     let now = now();
-    Ok(Json(
-        app.store.run(move |store| store.account(me, now)).await?,
-    ))
+    let account = app.store.run(move |store| store.account(me, now)).await?;
+    Ok(Json(account))
 }
 
 #[derive(Deserialize)]
-struct NewPassword {
+pub struct NewPassword {
     old: String,
     new: String,
 }
 
-async fn change_password(State(app): Shared, me: Session, Json(typed): Json<NewPassword>) -> Done {
-    let new = password(typed.new)?;
-    let hash = app
+pub async fn change_password(
+    State(app): Shared,
+    me: Session,
+    Json(typed): Json<NewPassword>,
+) -> Done {
+    let new = checked_password(typed.new)?;
+    let stored = app
         .store
         .run(move |store| store.password(me.reader))
         .await?;
     if !app.password_tries.take(me.reader, now()) {
         return Err(too_many_tries());
     }
-    if !sign_in::password_is(typed.old, Some(hash)).await {
+    if !sign_in::password_is(typed.old, Some(stored)).await {
         return Err(bad("the current password is wrong"));
     }
-    app.password_tries.right(&me.reader);
-    let hash = sign_in::password_hash(new).await;
-    done(
-        app.store
-            .run(move |store| store.set_password(me, &hash))
-            .await,
-    )
+    app.password_tries.reset(&me.reader);
+    let new_hash = sign_in::password_hash(new).await;
+    app.store
+        .run(move |store| store.set_password(me, &new_hash))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 // Invitations
 
 /// The token of an invitation. The page makes the link from it.
 #[derive(Serialize)]
-struct Invitation {
+pub struct Invitation {
     token: String,
 }
 
-fn owner(me: Session) -> Result<(), Error> {
+fn only_owner(me: Session) -> Result<(), Error> {
     if me.is_owner {
         Ok(())
     } else {
@@ -251,33 +257,40 @@ fn owner(me: Session) -> Result<(), Error> {
     }
 }
 
-async fn invite(State(app): Shared, me: Session) -> Reply<Invitation> {
-    owner(me)?;
+pub async fn invite(State(app): Shared, me: Session) -> Reply<Invitation> {
+    only_owner(me)?;
     let token = sign_in::new_token();
-    let (hash, until) = (sign_in::token_hash(&token), now() + INVITATION_LASTS);
+    let token_hash = sign_in::token_hash(&token);
+    let expires_at = now() + INVITATION_LASTS;
     app.store
-        .run(move |store| store.invite(&hash, until))
+        .run(move |store| store.invite(&token_hash, expires_at))
         .await?;
     Ok(Json(Invitation { token }))
 }
 
-async fn invite_again(State(app): Shared, me: Session, Path(id): Path<i64>) -> Reply<Invitation> {
-    owner(me)?;
+pub async fn invite_again(
+    State(app): Shared,
+    me: Session,
+    Path(id): Path<i64>,
+) -> Reply<Invitation> {
+    only_owner(me)?;
     let token = sign_in::new_token();
-    let (hash, until) = (sign_in::token_hash(&token), now() + INVITATION_LASTS);
+    let token_hash = sign_in::token_hash(&token);
+    let expires_at = now() + INVITATION_LASTS;
     app.store
-        .run(move |store| store.invite_again(id, &hash, until))
+        .run(move |store| store.invite_again(id, &token_hash, expires_at))
         .await?;
     Ok(Json(Invitation { token }))
 }
 
-async fn remove_reader(State(app): Shared, me: Session, Path(id): Path<i64>) -> Done {
-    owner(me)?;
-    done(app.store.run(move |store| store.remove_reader(id)).await)
+pub async fn remove_reader(State(app): Shared, me: Session, Path(id): Path<i64>) -> Done {
+    only_owner(me)?;
+    app.store.run(move |store| store.remove_reader(id)).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
-/// An invitation that is not there, was taken up or is too old.
-fn void(e: store::Error) -> Error {
+/// The error of an invitation that is not there, was taken up or is too old.
+fn invitation_error(e: store::Error) -> Error {
     match e {
         store::Error::NotFound => Error(
             StatusCode::NOT_FOUND,
@@ -287,39 +300,423 @@ fn void(e: store::Error) -> Error {
     }
 }
 
-async fn invited(State(app): Shared, Path(invitation): Path<String>) -> Reply<Invited> {
-    let (hash, now) = (sign_in::token_hash(&invitation), now());
-    let invited = app.store.run(move |store| store.invited(&hash, now));
-    Ok(Json(invited.await.map_err(void)?))
+pub async fn invited(State(app): Shared, Path(invitation): Path<String>) -> Reply<Invited> {
+    let invitation_hash = sign_in::token_hash(&invitation);
+    let now = now();
+    let invited = app
+        .store
+        .run(move |store| store.invited(&invitation_hash, now))
+        .await
+        .map_err(invitation_error)?;
+    Ok(Json(invited))
 }
 
 #[derive(Deserialize)]
-struct Accept {
+pub struct Accept {
     /// For a reader who has no name yet.
     name: Option<String>,
     password: String,
 }
 
-async fn accept(
+pub async fn accept(
     State(app): Shared,
     Path(invitation): Path<String>,
     headers: HeaderMap,
     Json(typed): Json<Accept>,
 ) -> Result<Response, Error> {
-    let name = typed.name.as_deref().map(name).transpose()?;
-    let password = password(typed.password)?;
-    let (invitation, now) = (sign_in::token_hash(&invitation), now());
+    let name = match &typed.name {
+        Some(given) => Some(checked_name(given)?),
+        None => None,
+    };
+    let password = checked_password(typed.password)?;
+    let invitation_hash = sign_in::token_hash(&invitation);
+    let now = now();
 
-    // Asked first, so that a link that does not hold costs no password hash.
-    let asked = invitation.clone();
-    let holds = app.store.run(move |store| store.invited(&asked, now));
-    holds.await.map_err(void)?;
+    // Asked first, so that a link to an invitation that is gone or has expired
+    // costs no password hash.
+    {
+        let invitation_hash = invitation_hash.clone();
+        app.store
+            .run(move |store| store.invited(&invitation_hash, now))
+            .await
+            .map_err(invitation_error)?;
+    }
 
-    let password = sign_in::password_hash(password).await;
-    let (token, hash, device) = new_session(&headers);
-    let accepted = app.store.run(move |store| {
-        store.accept(&invitation, name.as_deref(), &password, &hash, &device, now)
-    });
-    accepted.await.map_err(void)?;
-    Ok(with(keep(&app, &token)))
+    let password_hash = sign_in::password_hash(password).await;
+    let token = sign_in::new_token();
+    let session_hash = sign_in::token_hash(&token);
+    let device = device_of(&headers);
+    app.store
+        .run(move |store| {
+            store.accept(
+                &invitation_hash,
+                name.as_deref(),
+                &password_hash,
+                &session_hash,
+                &device,
+                now,
+            )
+        })
+        .await
+        .map_err(invitation_error)?;
+    Ok(answer_with_cookie(keep(&app, &token)))
+}
+
+#[cfg(test)]
+mod tests {
+    use reqwest::Method;
+    use serde_json::{Value, json};
+
+    use super::*;
+    use crate::testing::{
+        OWNER, call, call_as, no_pictures, refused, server, server_with, site_with_feed,
+    };
+
+    /// Invites a reader as the owner and gives the token of the invitation.
+    async fn invitation_token(api: &str) -> String {
+        let invited = call(Method::POST, format!("{api}/api/readers"), Value::Null).await;
+        assert_eq!(invited.status, 200);
+        invited.json["token"].as_str().unwrap().to_string()
+    }
+
+    /// Takes up an invitation as Ada and gives the token of her session.
+    async fn ada(api: &str) -> String {
+        let invitation = format!("{api}/api/invitations/{}", invitation_token(api).await);
+        let hers = json!({ "name": "Ada", "password": "a long password" });
+        let came = call_as("", Method::POST, invitation, hers).await;
+        assert_eq!(came.status, 204);
+        came.token.unwrap()
+    }
+
+    #[tokio::test]
+    async fn only_a_device_that_is_signed_in_is_answered() {
+        let (api, store) = server_with(no_pictures(), None).await;
+        let panel = |token: &'static str| {
+            call_as(token, Method::GET, format!("{api}/api/panel"), Value::Null)
+        };
+        assert_eq!(panel(OWNER).await.status, 200);
+        let stranger = panel("stranger").await;
+        assert_eq!(
+            (stranger.status, stranger.json),
+            (401, json!({ "error": "not signed in" }))
+        );
+        let none = reqwest::get(format!("{api}/api/panel")).await.unwrap();
+        assert_eq!(none.status(), 401);
+
+        // A session that was used a while ago lasts its full time again,
+        // and one that was not used for long is over.
+        const DAY: i64 = 24 * 60 * 60;
+        let (used, left) = (now() - 2 * DAY, now() - store::SESSION_LASTS);
+        store
+            .run(move |store| {
+                store.sign_in(1, &sign_in::token_hash("used"), "Tests", used)?;
+                store.sign_in(1, &sign_in::token_hash("left"), "Tests", left)
+            })
+            .await
+            .unwrap();
+        assert_eq!(panel(OWNER).await.token, None);
+        assert_eq!(panel("used").await.token.as_deref(), Some("used"));
+        assert_eq!(panel("used").await.token, None);
+        assert_eq!(panel("left").await.status, 401);
+    }
+
+    #[tokio::test]
+    async fn a_reader_comes_by_an_invitation_that_holds_once() {
+        let api = server().await;
+        let invitation = format!("{api}/api/invitations/{}", invitation_token(&api).await);
+        let accept = |body: Value| call_as("", Method::POST, invitation.clone(), body);
+        let asked = call_as("", Method::GET, invitation.clone(), Value::Null).await;
+        assert_eq!((asked.status, asked.json), (200, json!({ "name": null })));
+
+        let short = accept(json!({ "name": "Ada", "password": "short" })).await;
+        let error = json!({ "error": "a password has at least 8 characters" });
+        assert_eq!((short.status, short.json), (400, error));
+        let nameless = accept(json!({ "password": "a long password" })).await;
+        assert_eq!(nameless.json, json!({ "error": "a name is needed" }));
+        let taken = accept(json!({ "name": "owner", "password": "a long password" })).await;
+        assert_eq!(taken.json, json!({ "error": "this name is taken" }));
+
+        let came = accept(json!({ "name": " Ada ", "password": "a long password" })).await;
+        assert_eq!(came.status, 204);
+        let hers = came.token.unwrap();
+        let again = accept(json!({ "name": "Ada", "password": "a long password" })).await;
+        let error = json!({ "error": "this invitation does not hold" });
+        assert_eq!((again.status, again.json), (404, error));
+
+        let her_account = call_as(
+            &hers,
+            Method::GET,
+            format!("{api}/api/account"),
+            Value::Null,
+        )
+        .await;
+        assert_eq!(her_account.json["name"], "Ada");
+        assert_eq!(her_account.json["is_owner"], false);
+        assert_eq!(her_account.json["readers"], json!([]));
+        assert_eq!(her_account.json["devices"][0]["current"], true);
+        let owners = call(Method::GET, format!("{api}/api/account"), Value::Null).await;
+        let names: Vec<&Value> = owners.json["readers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|reader| &reader["name"])
+            .collect();
+        assert_eq!(names, ["Owner", "Ada"]);
+    }
+
+    #[tokio::test]
+    async fn a_reader_has_their_own_and_reaches_nothing_of_another() {
+        let api = server().await;
+        let site = site_with_feed().await;
+        let hers = ada(&api).await;
+        let new = json!({ "feed_url": format!("{site}/feed") });
+        call(Method::POST, format!("{api}/api/sources"), new.clone()).await;
+        let as_ada = |method: Method, path: &str, body: Value| {
+            call_as(&hers, method, format!("{api}{path}"), body)
+        };
+
+        let sources = as_ada(Method::GET, "/api/sources", Value::Null).await.json;
+        assert_eq!(sources["sources"], json!([]));
+        assert_eq!(sources["folders"][0]["name"], "Default");
+        assert_ne!(sources["folders"][0]["id"], 1);
+        for (method, path) in [
+            (Method::PUT, "/api/entries/1/bookmark"),
+            (Method::GET, "/api/entries/1/picture"),
+            (Method::DELETE, "/api/sources/1"),
+            (Method::DELETE, "/api/folders/1"),
+        ] {
+            assert_eq!(
+                as_ada(method, path, Value::Null).await.status,
+                404,
+                "{path}"
+            );
+        }
+        for (method, path) in [
+            (Method::POST, "/api/readers"),
+            (Method::POST, "/api/readers/1/invitation"),
+            (Method::DELETE, "/api/readers/1"),
+        ] {
+            refused(
+                as_ada(method, path, Value::Null).await,
+                403,
+                "only the owner does this",
+            );
+        }
+
+        // The same feed is a source of her own, with marks of her own.
+        assert_eq!(as_ada(Method::POST, "/api/sources", new).await.status, 204);
+        let bookmarked = as_ada(Method::PUT, "/api/entries/1/bookmark", Value::Null).await;
+        assert_eq!(bookmarked.status, 204);
+        let hers = as_ada(Method::GET, "/api/bookmarks", Value::Null)
+            .await
+            .json;
+        assert_eq!(hers[0]["headline"], "One");
+        let mine = call(Method::GET, format!("{api}/api/bookmarks"), Value::Null).await;
+        assert_eq!(mine.json, json!([]));
+    }
+
+    #[tokio::test]
+    async fn a_reader_signs_in_with_the_name_and_the_password() {
+        let api = server().await;
+        let hers = ada(&api).await;
+        let sign_in = |name: &'static str, password: &'static str| {
+            let typed = json!({ "name": name, "password": password });
+            call_as("", Method::POST, format!("{api}/api/sign-in"), typed)
+        };
+        let panel =
+            |token: String| call_as(token, Method::GET, format!("{api}/api/panel"), Value::Null);
+
+        let wrong = sign_in("Ada", "a wrong password").await;
+        assert_eq!(
+            (wrong.status, wrong.json),
+            (400, json!({ "error": "wrong name or password" }))
+        );
+        let nobody = sign_in("Nobody", "a long password").await;
+        assert_eq!(
+            (nobody.status, nobody.json),
+            (400, json!({ "error": "wrong name or password" }))
+        );
+        let right = sign_in(" ada ", "a long password").await;
+        assert_eq!(right.status, 204);
+
+        // Names in other letters are one name in either case, too.
+        let invitation = format!("{api}/api/invitations/{}", invitation_token(&api).await);
+        let typed = json!({ "name": "Юля", "password": "a long password" });
+        assert_eq!(
+            call_as("", Method::POST, invitation, typed).await.status,
+            204
+        );
+        assert_eq!(sign_in("юля", "a long password").await.status, 204);
+        let phone = right.token.unwrap();
+        assert_ne!(phone, hers);
+        assert_eq!(panel(phone.clone()).await.status, 200);
+
+        let out = call_as(
+            &phone,
+            Method::POST,
+            format!("{api}/api/sign-out"),
+            Value::Null,
+        )
+        .await;
+        assert_eq!((out.status, out.token.as_deref()), (204, Some("")));
+        assert_eq!(panel(phone).await.status, 401);
+        assert_eq!(panel(hers).await.status, 200);
+    }
+
+    #[tokio::test]
+    async fn a_name_waits_after_five_wrong_passwords() {
+        let api = server().await;
+        let hers = ada(&api).await;
+        let sign_in = |name: String, password: &'static str| {
+            let typed = json!({ "name": name, "password": password });
+            call_as("", Method::POST, format!("{api}/api/sign-in"), typed)
+        };
+        // A name that nobody can have is refused, and not counted.
+        for _ in 0..6 {
+            assert_eq!(
+                sign_in("x".repeat(101), "a long password").await.status,
+                400
+            );
+        }
+        for name in ["Ada", "ADA", " ada ", "Ada", "ada"] {
+            assert_eq!(sign_in(name.into(), "a wrong password").await.status, 400);
+        }
+        let late = sign_in("Ada".into(), "a long password").await;
+        let error = json!({ "error": "too many tries, wait a quarter of an hour" });
+        assert_eq!((late.status, late.json), (429, error));
+
+        // On a device that is signed in she changes the password all the same.
+        let typed = json!({ "old": "a long password", "new": "another password" });
+        let password = format!("{api}/api/account/password");
+        assert_eq!(
+            call_as(&hers, Method::PUT, password, typed).await.status,
+            204
+        );
+    }
+
+    #[tokio::test]
+    async fn a_change_of_the_password_waits_after_five_wrong_old_ones() {
+        let api = server().await;
+        let hers = ada(&api).await;
+        let change = |old: &'static str| {
+            let typed = json!({ "old": old, "new": "another password" });
+            let password = format!("{api}/api/account/password");
+            call_as(&hers, Method::PUT, password, typed)
+        };
+        for _ in 0..5 {
+            assert_eq!(change("a wrong password").await.status, 400);
+        }
+        assert_eq!(change("a long password").await.status, 429);
+    }
+
+    #[tokio::test]
+    async fn a_new_password_signs_the_other_devices_out() {
+        let api = server().await;
+        let mac = ada(&api).await;
+        let typed = json!({ "name": "Ada", "password": "a long password" });
+        let phone = call_as(
+            "",
+            Method::POST,
+            format!("{api}/api/sign-in"),
+            typed.clone(),
+        );
+        let phone = phone.await.token.unwrap();
+        let change = |old: &'static str, new: &'static str| {
+            let typed = json!({ "old": old, "new": new });
+            call_as(
+                &mac,
+                Method::PUT,
+                format!("{api}/api/account/password"),
+                typed,
+            )
+        };
+        let account_of = |token: String| {
+            call_as(
+                token,
+                Method::GET,
+                format!("{api}/api/account"),
+                Value::Null,
+            )
+        };
+
+        let wrong = change("a wrong password", "another password").await;
+        assert_eq!(
+            wrong.json,
+            json!({ "error": "the current password is wrong" })
+        );
+        assert_eq!(change("a long password", "short").await.status, 400);
+        let on_phone = account_of(phone.clone()).await;
+        assert_eq!(on_phone.json["devices"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            change("a long password", "another password").await.status,
+            204
+        );
+        assert_eq!(account_of(phone).await.status, 401);
+        let on_mac = account_of(mac.clone()).await;
+        assert_eq!(on_mac.json["devices"].as_array().unwrap().len(), 1);
+
+        let old = call_as("", Method::POST, format!("{api}/api/sign-in"), typed).await;
+        assert_eq!(old.status, 400);
+        let typed = json!({ "name": "Ada", "password": "another password" });
+        let new = call_as("", Method::POST, format!("{api}/api/sign-in"), typed).await;
+        assert_eq!(new.status, 204);
+
+        // One device is signed out from another, and all of them at once.
+        let tablet = new.token.unwrap();
+        let listed = account_of(mac.clone()).await.json;
+        let other = listed["devices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|device| device["current"] == false)
+            .unwrap();
+        let device = format!("{api}/api/devices/{}", other["id"]);
+        let signed_out = call_as(&mac, Method::DELETE, device, Value::Null).await;
+        assert_eq!(signed_out.status, 204);
+        assert_eq!(account_of(tablet).await.status, 401);
+        let everywhere = format!("{api}/api/devices");
+        let signed_out = call_as(&mac, Method::DELETE, everywhere, Value::Null).await;
+        assert_eq!(signed_out.status, 204);
+        assert_eq!(account_of(mac).await.status, 401);
+    }
+
+    #[tokio::test]
+    async fn the_owner_gives_a_new_invitation_and_removes_a_reader() {
+        let api = server().await;
+        let hers = ada(&api).await;
+        let account_of = |token: String| {
+            call_as(
+                token,
+                Method::GET,
+                format!("{api}/api/account"),
+                Value::Null,
+            )
+        };
+        let readers = account_of(OWNER.to_string()).await.json["readers"].clone();
+        let id = readers[1]["id"].as_i64().unwrap();
+
+        // With a new invitation she keeps the name and chooses a new password.
+        let again = format!("{api}/api/readers/{id}/invitation");
+        let token = call(Method::POST, again, Value::Null).await.json["token"].clone();
+        let invitation = format!("{api}/api/invitations/{}", token.as_str().unwrap());
+        let asked = call_as("", Method::GET, invitation.clone(), Value::Null).await;
+        assert_eq!(asked.json, json!({ "name": "Ada" }));
+        let typed = json!({ "password": "another password" });
+        let came = call_as("", Method::POST, invitation, typed).await;
+        assert_eq!(came.status, 204);
+        assert_eq!(account_of(hers).await.status, 401);
+        let hers = came.token.unwrap();
+        assert_eq!(account_of(hers.clone()).await.json["name"], "Ada");
+
+        refused(
+            call(Method::DELETE, format!("{api}/api/readers/1"), Value::Null).await,
+            400,
+            "the owner stays",
+        );
+        let reader = format!("{api}/api/readers/{id}");
+        let removed = call(Method::DELETE, reader.clone(), Value::Null).await;
+        assert_eq!(removed.status, 204);
+        assert_eq!(call(Method::DELETE, reader, Value::Null).await.status, 404);
+        assert_eq!(account_of(hers).await.status, 401);
+    }
 }

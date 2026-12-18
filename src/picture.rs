@@ -18,13 +18,12 @@ use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageReader, Limits, RgbImage};
+use reqwest::Url;
 use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;
 
 use crate::App;
-use crate::feed::web_link;
-use crate::fetch::{self, Http};
-use crate::sign_in;
+use crate::http::{self, Http, web_link_on};
 use crate::text::{SIGN_PIXELS, page_picture};
 
 const DOWNLOAD_LIMIT: usize = 12 * 1024 * 1024;
@@ -40,7 +39,7 @@ const PAGE_LIMIT: usize = 1024 * 1024;
 const DOWNLOADS_AT_ONCE: usize = 8;
 const OPENINGS_AT_ONCE: usize = 2;
 /// A download that has not finished by then has failed. A picture waits
-/// less than a feed.
+/// less than a feed, which has the `REQUEST_WITHIN` of the client.
 const DOWNLOAD_WITHIN: Duration = Duration::from_secs(10);
 /// A download that failed is not tried again sooner.
 const TRY_AGAIN_AFTER: Duration = Duration::from_secs(10 * 60);
@@ -83,52 +82,48 @@ impl Pictures {
     pub async fn get(&self, http: &Http, address: &str) -> Result<Vec<u8>, Missing> {
         // The file has its name from the address, so another picture of
         // the same entry is another file.
-        let file = self
-            .dir
-            .join(format!("{}.jpg", sign_in::hex(&Sha256::digest(address))));
+        let name = crate::hex(&Sha256::digest(address));
+        let file = self.dir.join(format!("{name}.jpg"));
         if let Ok(kept) = tokio::fs::read(&file).await {
             return Ok(kept);
         }
-        let original = self
-            .asked(address, fetch::download(http, address, DOWNLOAD_LIMIT))
+        let (original, _) = self
+            .in_turn(address, http::whole(http, address, DOWNLOAD_LIMIT))
             .await?;
         // Opening a picture takes its time and memory, and has a turn and a
         // thread of its own. The turn lasts as long as the thread, also when
         // the reader stops waiting.
         let turn = self.openings.clone().acquire_owned().await;
         let turn = turn.map_err(|_| Missing::Later)?;
-        let small = tokio::task::spawn_blocking(move || {
+        let shrinking = tokio::task::spawn_blocking(move || {
             let _turn = turn;
-            small(&original)
-        })
-        .await
-        .ok()
-        .flatten()
-        .ok_or(Missing::Gone)?;
+            shrink(&original)
+        });
+        let Ok(Some(small)) = shrinking.await else {
+            return Err(Missing::Gone);
+        };
 
         // Written under another name first, so that a reader never gets half a file.
-        let part = file.with_extension(format!(
-            "{}.part",
-            self.parts.fetch_add(1, Ordering::Relaxed)
-        ));
-        let kept = async {
-            tokio::fs::create_dir_all(&self.dir).await?;
-            tokio::fs::write(&part, &small).await?;
-            tokio::fs::rename(&part, &file).await
-        };
-        if let Err(e) = kept.await {
+        let n = self.parts.fetch_add(1, Ordering::Relaxed);
+        let part = self.dir.join(format!("{name}.{n}.part"));
+        if let Err(e) = self.keep(&small, &part, &file).await {
             eprintln!("pictures: cannot keep {}: {e}", file.display());
         }
         Ok(small)
     }
-}
 
-impl Pictures {
+    /// Writes the picture to `part` in the folder and then renames it to `file`.
+    async fn keep(&self, picture: &[u8], part: &Path, file: &Path) -> io::Result<()> {
+        tokio::fs::create_dir_all(&self.dir).await?;
+        tokio::fs::write(part, picture).await?;
+        tokio::fs::rename(part, file).await
+    }
+
     /// The address of the picture that the page at `link` names for itself,
     /// if it names one.
     pub async fn on_page(&self, http: &Http, link: &str) -> Result<Option<String>, Missing> {
         let (page, from) = match self
-            .asked(link, fetch::beginning(http, link, PAGE_LIMIT))
+            .in_turn(link, http::beginning(http, link, PAGE_LIMIT))
             .await
         {
             Ok(answer) => answer,
@@ -137,18 +132,21 @@ impl Pictures {
         };
         let named = page_picture(&String::from_utf8_lossy(&page));
         // The page may write the address from its own on.
-        Ok(named.and_then(|address| web_link(from.join(&address).ok()?.as_str())))
+        Ok(named.and_then(|address| web_link_on(&from, &address)))
     }
 
     /// What a download from `address` gives, in its turn. One that failed
-    /// is not tried again at once.
-    async fn asked<T>(
+    /// is not tried again at once. `download` has not started: an async call
+    /// runs only when it is awaited, and it is awaited here, once the turn
+    /// is taken.
+    async fn in_turn(
         &self,
         address: &str,
-        download: impl Future<Output = Result<T, fetch::Failure>>,
-    ) -> Result<T, Missing> {
-        let tried = |at: &Instant| at.elapsed() < TRY_AGAIN_AFTER;
-        if self.failed.lock().unwrap().get(address).is_some_and(tried) {
+        download: impl Future<Output = Result<(Vec<u8>, Url), http::Failure>>,
+    ) -> Result<(Vec<u8>, Url), Missing> {
+        let failed_lately = |at: Instant| at.elapsed() < TRY_AGAIN_AFTER;
+        let failed_at = self.failed.lock().unwrap().get(address).copied();
+        if failed_at.is_some_and(failed_lately) {
             return Err(Missing::Later);
         }
         let _turn = self.downloads.acquire().await.map_err(|_| Missing::Later)?;
@@ -157,7 +155,7 @@ impl Pictures {
             Ok(Err(e)) if e.gone => Err(Missing::Gone),
             _ => {
                 let mut failed = self.failed.lock().unwrap();
-                failed.retain(|_, at| tried(at));
+                failed.retain(|_, at| failed_lately(*at));
                 failed.insert(address.to_string(), Instant::now());
                 Err(Missing::Later)
             }
@@ -170,11 +168,8 @@ impl Pictures {
 pub async fn run(app: Arc<App>) {
     loop {
         let dir = app.pictures.dir.clone();
-        let cleared = tokio::task::spawn_blocking(move || {
-            SystemTime::now()
-                .checked_sub(KEPT_FOR)
-                .map_or(Ok(()), |before| clear(&dir, before))
-        });
+        let before = SystemTime::now() - KEPT_FOR;
+        let cleared = tokio::task::spawn_blocking(move || clear(&dir, before));
         if let Ok(Err(e)) = cleared.await {
             eprintln!("pictures: {e}");
         }
@@ -191,13 +186,18 @@ fn clear(dir: &Path, before: SystemTime) -> io::Result<()> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e),
     };
-    for file in files.flatten() {
+    for file in files {
+        // A file that cannot be read now is left for the next clearing.
+        let Ok(file) = file else {
+            continue;
+        };
         let written = file.metadata().and_then(|m| m.modified());
         let old = written.is_ok_and(|at| at < before);
-        if old
-            && file.file_name().to_str().is_some_and(is_picture)
-            && let Err(e) = fs::remove_file(file.path())
-        {
+        let picture = file.file_name().to_str().is_some_and(is_picture);
+        if !old || !picture {
+            continue;
+        }
+        if let Err(e) = fs::remove_file(file.path()) {
             eprintln!("pictures: cannot delete {}: {e}", file.path().display());
         }
     }
@@ -219,14 +219,17 @@ fn is_picture(name: &str) -> bool {
 
 /// The picture as a JPEG that fits into a square of `LONGER_SIDE`, or
 /// nothing when the bytes are no picture or the picture is a sign.
-fn small(original: &[u8]) -> Option<Vec<u8>> {
+fn shrink(original: &[u8]) -> Option<Vec<u8>> {
     let mut reader = ImageReader::new(Cursor::new(original))
         .with_guessed_format()
         .ok()?;
+    // The decoder keeps to the limit in what it allocates for itself.
     let mut limits = Limits::default();
     limits.max_alloc = Some(OPENED_LIMIT);
     reader.limits(limits);
     let mut decoder = reader.into_decoder().ok()?;
+    // The picture itself is allocated by `from_decoder`, which does not ask
+    // the limit.
     if decoder.total_bytes() > OPENED_LIMIT {
         return None;
     }
@@ -248,20 +251,26 @@ fn small(original: &[u8]) -> Option<Vec<u8>> {
     // Turning makes a second picture of the same size, and comes last.
     picture.apply_orientation(up);
 
-    // A JPEG has no transparency. What shows through becomes white.
-    let clear = picture.to_rgba8();
-    let mut flat = RgbImage::new(clear.width(), clear.height());
-    for (to, from) in flat.pixels_mut().zip(clear.pixels()) {
-        let alpha = u32::from(from[3]);
-        for c in 0..3 {
-            to[c] = ((u32::from(from[c]) * alpha + 255 * (255 - alpha)) / 255) as u8;
-        }
-    }
+    let flat = on_white(&picture);
     let mut jpeg = Vec::new();
     JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY)
         .encode_image(&flat)
         .ok()?;
     Some(jpeg)
+}
+
+/// The picture on white. A JPEG has no transparency, and what shows through
+/// becomes white.
+fn on_white(picture: &DynamicImage) -> RgbImage {
+    let rgba = picture.to_rgba8();
+    let mut flat = RgbImage::new(rgba.width(), rgba.height());
+    for (to, from) in flat.pixels_mut().zip(rgba.pixels()) {
+        let alpha = u32::from(from[3]);
+        for c in 0..3 {
+            to[c] = ((u32::from(from[c]) * alpha + 255 * (255 - alpha)) / 255) as u8;
+        }
+    }
+    flat
 }
 
 #[cfg(test)]
@@ -317,12 +326,12 @@ mod tests {
 
     #[test]
     fn a_picture_is_kept_small_and_without_transparency() {
-        let jpeg = small(&png(1600, 400, [0, 0, 0, 0])).unwrap();
+        let jpeg = shrink(&png(1600, 400, [0, 0, 0, 0])).unwrap();
         let kept = image::load_from_memory(&jpeg).unwrap().to_rgb8();
         assert_eq!((kept.width(), kept.height()), (800, 200));
         assert!(kept.get_pixel(400, 100).0.iter().all(|&c| c > 250));
 
-        let as_it_is = small(&png(300, 200, [200, 0, 0, 255])).unwrap();
+        let as_it_is = shrink(&png(300, 200, [200, 0, 0, 255])).unwrap();
         let kept = image::load_from_memory(&as_it_is).unwrap();
         assert_eq!((kept.width(), kept.height()), (300, 200));
     }
@@ -336,7 +345,7 @@ mod tests {
         encoder.set_exif_metadata(note.to_vec()).unwrap();
         encoder.encode_image(&RgbImage::new(400, 200)).unwrap();
 
-        let kept = image::load_from_memory(&small(&jpeg).unwrap()).unwrap();
+        let kept = image::load_from_memory(&shrink(&jpeg).unwrap()).unwrap();
         assert_eq!((kept.width(), kept.height()), (200, 400));
     }
 
@@ -348,13 +357,13 @@ mod tests {
         GrayImage::new(side, side)
             .write_to(&mut bytes, ImageFormat::Png)
             .unwrap();
-        assert!(small(bytes.get_ref()).is_none());
+        assert!(shrink(bytes.get_ref()).is_none());
     }
 
     #[test]
     fn a_sign_and_what_is_no_picture_give_nothing() {
-        assert!(small(&png(400, 16, [0, 0, 0, 255])).is_none());
-        assert!(small(b"<html>not found</html>").is_none());
-        assert!(small(b"").is_none());
+        assert!(shrink(&png(400, 16, [0, 0, 0, 255])).is_none());
+        assert!(shrink(b"<html>not found</html>").is_none());
+        assert!(shrink(b"").is_none());
     }
 }

@@ -11,7 +11,8 @@ use tokio::time::timeout;
 
 use crate::App;
 use crate::feed::{self, Feed};
-use crate::fetch::{self, BODY_LIMIT, Failure};
+use crate::fetch::{self, BODY_LIMIT, Fetched};
+use crate::http::{self, Failure, Http};
 use crate::store::Validators;
 use crate::text::declared_feeds;
 
@@ -33,9 +34,10 @@ const ANSWER_WITHIN: Duration = Duration::from_secs(12);
 const HEADLINES: usize = 3;
 /// Two feeds whose first entries are the same, this many of them, are one feed in two forms.
 const COMPARED: usize = 5;
-/// The entries of a feed are counted over this long at least, in seconds.
 const HOUR: i64 = 60 * 60;
 const WEEK: i64 = 7 * 24 * HOUR;
+/// The entries of a feed are counted over this long at least, in seconds.
+const SHORTEST_SPAN: i64 = HOUR;
 
 /// How the finder came to a feed.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -75,91 +77,122 @@ pub struct Found {
 /// The feeds at an address: the feed itself when the address gives one, and
 /// else those of the page that it gives.
 pub async fn find(app: &Arc<App>, address: &str, now: i64) -> Result<Vec<Found>, Failure> {
-    let (body, from) = timeout(
-        ANSWER_WITHIN,
-        fetch::followed(&app.http, address, BODY_LIMIT),
-    )
-    .await
-    .map_err(|_| Failure::new("timed out"))??;
+    let downloading = http::whole(&app.http, address, BODY_LIMIT);
+    let Ok(downloaded) = timeout(ANSWER_WITHIN, downloading).await else {
+        return Err(Failure::new("timed out"));
+    };
+    let (body, from) = downloaded?;
+
+    // The thread gives the body back, for the feeds that a page declares.
     let base = from.to_string();
-    let (given, body) = tokio::task::spawn_blocking(move || (feed::parse(&body, &base), body))
-        .await
-        .map_err(|_| Failure::new("the address broke the parser"))?;
+    let parsing = tokio::task::spawn_blocking(move || (feed::parse(&body, &base), body));
+    let Ok((given, body)) = parsing.await else {
+        return Err(Failure::new("the address broke the parser"));
+    };
     if let Ok(feed) = given {
         return Ok(vec![describe(from, Origin::Given, &feed, now)]);
     }
 
-    let declared = unique(
-        declared_feeds(&String::from_utf8_lossy(&body))
-            .iter()
-            .filter_map(|href| from.join(href).ok()),
-    );
-    let (origin, candidates) = if declared.is_empty() {
-        let common = COMMON.iter().filter_map(|path| from.join(path).ok());
-        (Origin::Common, common.collect())
-    } else {
-        (Origin::Declared, declared)
-    };
-
-    let mut asked = JoinSet::new();
-    for (place, url) in candidates.into_iter().take(CANDIDATES).enumerate() {
-        let app = app.clone();
-        asked.spawn(async move {
-            let unknown = Validators::default();
-            let fetched = fetch::fetch(&app.http, url.as_str(), &unknown);
-            match timeout(ANSWER_WITHIN, fetched).await {
-                // A feed without entries is one in a form that the parser
-                // does not read, or tells nothing to choose it by.
-                Ok(Ok(Some((feed, _)))) if !feed.entries.is_empty() => Some((place, url, feed)),
-                _ => None,
-            }
-        });
-    }
-    let mut feeds: Vec<(usize, Url, Feed)> = asked.join_all().await.into_iter().flatten().collect();
-    feeds.sort_by_key(|(place, ..)| *place);
-
-    // The RSS and the Atom form of one feed are shown as one, the first of them.
-    let mut shown = HashSet::new();
-    feeds.retain(|(_, _, feed)| {
-        let entries: Vec<&str> = feed.entries.iter().take(COMPARED).map(first_of).collect();
-        shown.insert(entries.join("\n"))
-    });
-    Ok(feeds
+    let (origin, candidates) = candidates(&body, &from);
+    let feeds = fetch_all(app, candidates).await;
+    Ok(without_twins(feeds)
         .into_iter()
-        .map(|(_, url, feed)| describe(url, origin, &feed, now))
+        .map(|(url, feed)| describe(url, origin, &feed, now))
         .collect())
 }
 
+/// The addresses at which to look for the feeds of a page: those that the
+/// page declares, else the common ones of its site.
+fn candidates(page: &[u8], from: &Url) -> (Origin, Vec<Url>) {
+    let declared = unique_web(
+        declared_feeds(&String::from_utf8_lossy(page))
+            .iter()
+            .filter_map(|href| from.join(href).ok()),
+    );
+    if !declared.is_empty() {
+        return (Origin::Declared, declared);
+    }
+    let common = COMMON.iter().filter_map(|path| from.join(path).ok());
+    (Origin::Common, common.collect())
+}
+
+/// The feeds at the first `CANDIDATES` of the addresses, all asked at once,
+/// in the order of the addresses.
+async fn fetch_all(app: &Arc<App>, candidates: Vec<Url>) -> Vec<(Url, Feed)> {
+    let mut asked = JoinSet::new();
+    for (place, url) in candidates.into_iter().take(CANDIDATES).enumerate() {
+        let app = app.clone();
+        asked.spawn(async move { (place, feed_at(&app.http, url).await) });
+    }
+    // The answers come in the order in which they arrive.
+    let mut answers = asked.join_all().await;
+    answers.sort_by_key(|(place, _)| *place);
+    answers.into_iter().filter_map(|(_, found)| found).collect()
+}
+
+/// The feed at `url`, with its address, when it answers in time and has
+/// entries.
+async fn feed_at(http: &Http, url: Url) -> Option<(Url, Feed)> {
+    let unknown = Validators::default();
+    let fetching = fetch::fetch(http, url.as_str(), &unknown);
+    let Ok(Ok(Fetched::New(feed, _))) = timeout(ANSWER_WITHIN, fetching).await else {
+        return None;
+    };
+    // A feed without entries is one in a form that the parser does not
+    // read, or tells nothing to choose it by.
+    if feed.entries.is_empty() {
+        return None;
+    }
+    Some((url, feed))
+}
+
+/// The feeds, each once. The RSS and the Atom form of one feed are shown as
+/// one, the first of them.
+fn without_twins(feeds: Vec<(Url, Feed)>) -> Vec<(Url, Feed)> {
+    let mut shown = HashSet::new();
+    let mut kept = Vec::new();
+    for (url, feed) in feeds {
+        let entries: Vec<&str> = feed
+            .entries
+            .iter()
+            .take(COMPARED)
+            .map(link_or_headline)
+            .collect();
+        if shown.insert(entries.join("\n")) {
+            kept.push((url, feed));
+        }
+    }
+    kept
+}
+
 /// What tells an entry from another in every form of its feed.
-fn first_of(entry: &feed::Entry) -> &str {
+fn link_or_headline(entry: &feed::Entry) -> &str {
     entry.link.as_deref().unwrap_or(&entry.headline)
 }
 
 /// The web addresses among `addresses`, each once, in their order.
-fn unique(addresses: impl Iterator<Item = Url>) -> Vec<Url> {
+fn unique_web(addresses: impl Iterator<Item = Url>) -> Vec<Url> {
     let mut seen = HashSet::new();
-    addresses
-        .filter(|url| matches!(url.scheme(), "http" | "https"))
-        .filter(|url| seen.insert(url.clone()))
-        .collect()
+    let mut kept = Vec::new();
+    for url in addresses {
+        let web = matches!(url.scheme(), "http" | "https");
+        if web && seen.insert(url.clone()) {
+            kept.push(url);
+        }
+    }
+    kept
 }
 
 fn describe(url: Url, origin: Origin, feed: &Feed, now: i64) -> Found {
     let mut times: Vec<i64> = feed.entries.iter().filter_map(|e| e.published_at).collect();
     times.sort_unstable_by_key(|time| std::cmp::Reverse(*time));
-    // A feed often keeps an old entry among the new ones, which says nothing
-    // of its pace: the oldest fifth is not counted.
-    let counted = (times.len() * 4).div_ceil(5);
-    let per_week = counted.checked_sub(1).map(|last| {
-        let weeks = (now - times[last]).max(HOUR) as f64 / WEEK as f64;
-        counted as f64 / weeks
-    });
+    let kind = kind(&url, &feed.title);
     Found {
-        kind: kind(&url, &feed.title),
         feed_url: url.into(),
         title: feed.title.clone(),
         origin,
-        per_week,
+        kind,
+        per_week: per_week(&times, now),
         last_entry_at: times.first().copied(),
         headlines: feed
             .entries
@@ -168,6 +201,20 @@ fn describe(url: Url, origin: Origin, feed: &Feed, now: i64) -> Found {
             .map(|e| e.headline.clone())
             .collect(),
     }
+}
+
+/// Entries a week, from `times`, the dates of the entries with the newest
+/// first. Nothing when no entry has a date.
+fn per_week(times: &[i64], now: i64) -> Option<f64> {
+    // A feed often keeps an old entry among the new ones, which says nothing
+    // of its pace: the oldest fifth is not counted.
+    let counted = (times.len() * 4).div_ceil(5);
+    if counted == 0 {
+        return None;
+    }
+    let oldest = times[counted - 1];
+    let weeks = (now - oldest).max(SHORTEST_SPAN) as f64 / WEEK as f64;
+    Some(counted as f64 / weeks)
 }
 
 fn kind(url: &Url, title: &str) -> Kind {
@@ -184,6 +231,8 @@ fn kind(url: &Url, title: &str) -> Kind {
         "label",
     ];
     let title = title.to_lowercase();
+    // The address from its path on. The name of the site is no part of what
+    // the feed holds.
     let address = url[url::Position::BeforePath..].to_lowercase();
     let comments = ["comment", "kommentar", "комментар"];
     if address.contains("comment") || comments.iter().any(|word| title.contains(word)) {

@@ -8,71 +8,79 @@ use rust_stemmers::{Algorithm, Stemmer};
 
 /// A search has this many words at most.
 const SOUGHT: usize = 16;
-/// A word of up to this many letters has no other forms: the stem of "ИИ"
+/// A word of up to this many letters is its own stem: the stem of "ИИ"
 /// would be the word "и".
 const SHORT: usize = 3;
 
-/// The words of a headline for the index of the search: each as it stands,
-/// which is found by its beginning, and in the forms that it shares with
-/// its other forms.
+/// The words of a headline for the index of the search: each word as it
+/// stands, which a search finds by its beginning, and its stems, which its
+/// other forms share.
 pub fn of_headline(headline: &str) -> String {
     let mut all = Vec::new();
-    for word in words(headline) {
-        let mut forms = forms(&word);
-        if !forms.contains(&word) {
-            forms.push(word);
+    for word in words_of(headline) {
+        let stems = stems_of(&word);
+        let is_own_stem = stems.contains(&word);
+        all.extend(stems);
+        if !is_own_stem {
+            all.push(word);
         }
-        all.append(&mut forms);
     }
     all.join(" ")
 }
 
-/// What the index is asked for the words that a reader has typed: the
-/// headlines that have every one of them, in any of its forms. The last
-/// word may still be under way, until something follows it, and finds every
-/// word that begins so. Nothing when no word was typed.
+/// The FTS5 query for the words that a reader has typed: the headlines that
+/// have every one of them, in any of its forms. The last word may still be
+/// under way, until something follows it, and is also asked as `"word" *`,
+/// which finds every word that begins so. Nothing when no word was typed.
 pub fn sought(typed: &str) -> Option<String> {
-    let words: Vec<String> = words(typed).take(SOUGHT).collect();
+    let words: Vec<String> = words_of(typed).take(SOUGHT).collect();
+    if words.is_empty() {
+        return None;
+    }
     let under_way = typed.ends_with(char::is_alphanumeric);
-    let each: Vec<String> = words
-        .iter()
-        .enumerate()
-        .map(|(n, word)| {
-            let mut asked: Vec<String> = forms(word)
-                .iter()
-                .map(|form| format!("\"{form}\""))
-                .collect();
-            if under_way && n + 1 == words.len() {
-                asked.push(format!("\"{word}\" *"));
-            }
-            format!("({})", asked.join(" OR "))
-        })
-        .collect();
-    (!each.is_empty()).then(|| each.join(" AND "))
+    let mut parts = Vec::new();
+    for (n, word) in words.iter().enumerate() {
+        let mut asked: Vec<String> = stems_of(word)
+            .iter()
+            .map(|stem| format!("\"{stem}\""))
+            .collect();
+        if under_way && n + 1 == words.len() {
+            asked.push(format!("\"{word}\" *"));
+        }
+        parts.push(format!("({})", asked.join(" OR ")));
+    }
+    Some(parts.join(" AND "))
 }
 
-/// The words of a text in small letters. A word is a run of letters and
-/// digits, and the unseen signs that let a line break inside it are no part
+/// The words of a text in small letters, with "ё" written as "е". A word is
+/// a run of letters and digits, and the unseen signs inside it are no part
 /// of it.
-fn words(text: &str) -> impl Iterator<Item = String> {
-    let unseen = |c: char| matches!(c, '\u{ad}' | '\u{200b}'..='\u{200d}' | '\u{2060}');
-    text.split(move |c: char| !c.is_alphanumeric() && !unseen(c))
-        .map(move |word| word.replace(unseen, "").to_lowercase().replace('ё', "е"))
+fn words_of(text: &str) -> impl Iterator<Item = String> {
+    text.split(|c: char| !c.is_alphanumeric() && !is_unseen(c))
+        .map(|word| word.replace(is_unseen, "").to_lowercase().replace('ё', "е"))
         .filter(|word| !word.is_empty())
 }
 
-/// The stem of a word, by which its other forms are found as well. A word
-/// in Latin letters is German or English, and has the stem of each.
-fn forms(word: &str) -> Vec<String> {
+/// Whether `c` is the soft hyphen or a sign of zero width. Neither is seen,
+/// and sites put them inside words.
+fn is_unseen(c: char) -> bool {
+    matches!(c, '\u{ad}' | '\u{200b}'..='\u{200d}' | '\u{2060}')
+}
+
+/// The stems of a word, which its other forms share. A short word is its
+/// own stem. A word with a Russian letter has its Russian stem, and a word
+/// of other letters only is taken for German or English and has the stem of
+/// each, one when they are the same. Any other word is its own stem.
+fn stems_of(word: &str) -> Vec<String> {
     let stem = |language| Stemmer::create(language).stem(word).into_owned();
     if word.chars().count() <= SHORT {
         vec![word.to_string()]
     } else if word.chars().any(|c| ('а'..='я').contains(&c)) {
         vec![stem(Algorithm::Russian)]
     } else if word.chars().all(char::is_alphabetic) {
-        let mut forms = vec![stem(Algorithm::German), stem(Algorithm::English)];
-        forms.dedup();
-        forms
+        let mut stems = vec![stem(Algorithm::German), stem(Algorithm::English)];
+        stems.dedup();
+        stems
     } else {
         vec![word.to_string()]
     }
@@ -91,7 +99,7 @@ mod tests {
                 let indexed = of_headline(word);
                 let found = first
                     .split(' ')
-                    .any(|form| indexed.split(' ').any(|i| i == form));
+                    .any(|term| indexed.split(' ').any(|other| other == term));
                 assert!(found, "{first} in {indexed}");
             }
         };

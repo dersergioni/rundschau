@@ -30,16 +30,16 @@ pub fn read(text: &str) -> Result<Vec<Folder>, String> {
         name: None,
         sources: Vec::new(),
     }];
-    let mut root = None;
+    let mut in_opml = false;
     // How deep the reading is among outlines, and the folder at the top
     // that it is in.
     let mut depth = 0;
     let mut top = 0;
     loop {
-        let (e, opens) = match reader.read_event().map_err(|_| NOT_OPML)? {
-            Event::Start(e) => (e, true),
-            Event::Empty(e) => (e, false),
-            Event::End(e) if e.local_name().as_ref() == "outline" => {
+        let (element, opens) = match reader.read_event().map_err(|_| NOT_OPML)? {
+            Event::Start(element) => (element, true),
+            Event::Empty(element) => (element, false),
+            Event::End(closing) if closing.local_name().as_ref() == "outline" => {
                 depth -= 1;
                 if depth == 0 {
                     top = 0;
@@ -49,57 +49,70 @@ pub fn read(text: &str) -> Result<Vec<Folder>, String> {
             Event::Eof => break,
             _ => continue,
         };
-        let name = e.local_name();
-        let name = name.as_ref();
-        if *root.get_or_insert(name == "opml") && name == "outline" {
-            let text = || filled(&e, "text").or_else(|| filled(&e, "title"));
-            if let Some(feed_url) = value(&e, "xmlUrl") {
-                folders[top].sources.push(Source {
-                    title: text().unwrap_or_default(),
-                    feed_url,
-                    site_url: filled(&e, "htmlUrl"),
-                    tags: tags(&e),
-                });
-            } else if depth == 0 {
-                folders.push(Folder {
-                    name: text(),
-                    sources: Vec::new(),
-                });
-                if opens {
-                    top = folders.len() - 1;
-                }
+        let name = element.local_name().into_inner();
+        // The first element is the root, and it has to be <opml>.
+        if !in_opml {
+            if name != "opml" {
+                return Err(NOT_OPML.into());
             }
+            in_opml = true;
+            continue;
+        }
+        if name != "outline" {
+            continue;
+        }
+        let text = || filled(&element, "text").or_else(|| filled(&element, "title"));
+        if let Some(feed_url) = value(&element, "xmlUrl") {
+            folders[top].sources.push(Source {
+                title: text().unwrap_or_default(),
+                feed_url,
+                site_url: filled(&element, "htmlUrl"),
+                tags: tags(&element),
+            });
+        } else if depth == 0 {
+            folders.push(Folder {
+                name: text(),
+                sources: Vec::new(),
+            });
             if opens {
-                depth += 1;
+                top = folders.len() - 1;
             }
         }
+        if opens {
+            depth += 1;
+        }
     }
-    match root {
-        Some(true) => Ok(folders),
-        _ => Err(NOT_OPML.into()),
+    // A file without elements has no root.
+    if !in_opml {
+        return Err(NOT_OPML.into());
     }
+    Ok(folders)
 }
 
 /// The value of an attribute, trimmed, when the element has it. One with a
 /// sign that the file had to escape and did not, such as the "&" of an
 /// address, counts as it is written.
-fn value(e: &BytesStart, key: &str) -> Option<String> {
-    let attribute = e.try_get_attribute(key).ok()??;
-    let value = attribute.normalized_value(XmlVersion::Implicit1_0);
-    let value = value.as_deref().unwrap_or(&attribute.value);
+fn value(element: &BytesStart, key: &str) -> Option<String> {
+    let Ok(Some(attribute)) = element.try_get_attribute(key) else {
+        return None;
+    };
+    let value = match attribute.normalized_value(XmlVersion::Implicit1_0) {
+        Ok(normalized) => normalized,
+        Err(_) => attribute.value,
+    };
     Some(value.trim().to_string())
 }
 
 /// The same, when it is not empty.
-fn filled(e: &BytesStart, key: &str) -> Option<String> {
-    value(e, key).filter(|v| !v.is_empty())
+fn filled(element: &BytesStart, key: &str) -> Option<String> {
+    value(element, key).filter(|v| !v.is_empty())
 }
 
 /// The tags of a source. OPML lists them in its category attribute, apart
 /// by commas, and a category may be a path such as "/Tech/News".
-fn tags(e: &BytesStart) -> Vec<String> {
+fn tags(outline: &BytesStart) -> Vec<String> {
     let mut tags = Vec::new();
-    for tag in value(e, "category").unwrap_or_default().split(',') {
+    for tag in value(outline, "category").unwrap_or_default().split(',') {
         let tag = tag.trim().trim_matches('/').trim();
         if !tag.is_empty() && !tags.iter().any(|t| t == tag) {
             tags.push(tag.to_string());
@@ -118,39 +131,40 @@ pub fn write(folders: &[Folder]) -> String {
         "  <body>\n",
     ));
     for folder in folders {
-        let Some(name) = &folder.name else {
-            folder
-                .sources
-                .iter()
-                .for_each(|s| source(&mut file, "    ", s));
-            continue;
-        };
-        let name = escape(name.as_str());
-        if folder.sources.is_empty() {
-            file += &format!("    <outline text=\"{name}\" title=\"{name}\"/>\n");
-            continue;
+        match &folder.name {
+            None => {
+                for source in &folder.sources {
+                    write_source(&mut file, "    ", source);
+                }
+            }
+            Some(name) if folder.sources.is_empty() => {
+                let name = escape(name);
+                file += &format!("    <outline text=\"{name}\" title=\"{name}\"/>\n");
+            }
+            Some(name) => {
+                let name = escape(name);
+                file += &format!("    <outline text=\"{name}\" title=\"{name}\">\n");
+                for source in &folder.sources {
+                    write_source(&mut file, "      ", source);
+                }
+                file += "    </outline>\n";
+            }
         }
-        file += &format!("    <outline text=\"{name}\" title=\"{name}\">\n");
-        folder
-            .sources
-            .iter()
-            .for_each(|s| source(&mut file, "      ", s));
-        file += "    </outline>\n";
     }
     file + "  </body>\n</opml>\n"
 }
 
-fn source(file: &mut String, indent: &str, s: &Source) {
-    let title = escape(s.title.as_str());
-    let feed_url = escape(s.feed_url.as_str());
+fn write_source(file: &mut String, indent: &str, source: &Source) {
+    let title = escape(&source.title);
+    let feed_url = escape(&source.feed_url);
     *file += &format!(
         "{indent}<outline type=\"rss\" text=\"{title}\" title=\"{title}\" xmlUrl=\"{feed_url}\""
     );
-    if let Some(site_url) = &s.site_url {
-        *file += &format!(" htmlUrl=\"{}\"", escape(site_url.as_str()));
+    if let Some(site_url) = &source.site_url {
+        *file += &format!(" htmlUrl=\"{}\"", escape(site_url));
     }
-    if !s.tags.is_empty() {
-        *file += &format!(" category=\"{}\"", escape(s.tags.join(",").as_str()));
+    if !source.tags.is_empty() {
+        *file += &format!(" category=\"{}\"", escape(source.tags.join(",")));
     }
     *file += "/>\n";
 }

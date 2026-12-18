@@ -1,16 +1,17 @@
 //! Turns the bytes of a feed into entries.
 
+use std::cmp::Reverse;
+
 use feed_rs::model::{self, FeedType, Link, LinkTarget};
 use mediatype::MediaTypeBuf;
 use reqwest::Url;
-use std::cmp::Reverse;
 
-use crate::text::{Markup, NAME_CHARS, first_picture, plain};
+use crate::NAME_CHARS;
+use crate::http::{ADDRESS_BYTES, web_link, web_link_on};
+use crate::text::{Markup, first_picture, plain};
 
 const HEADLINE_CHARS: usize = 300;
 const DESCRIPTION_CHARS: usize = 300;
-/// A longer link is not kept, and an entry with a longer id is not taken.
-const ADDRESS_BYTES: usize = 2048;
 /// This many entries of a feed are taken, the newest ones.
 const ENTRIES: usize = 500;
 /// A cut title of a feed with its "…" is a name of full length.
@@ -43,7 +44,7 @@ pub struct Entry {
 pub fn parse(body: &[u8], feed_url: &str) -> Result<Feed, String> {
     let parsed = feed_rs::parser::Builder::new()
         .base_uri(Some(feed_url))
-        // feed-rs would give an entry without id, link and title a random
+        // feed-rs would give an item without id, link and title a random
         // id, new at every parse. `entry` gives it one that stays.
         .id_generator(|links, title, uri| {
             let untitled = title.as_ref().is_none_or(|t| t.content.is_empty());
@@ -57,72 +58,67 @@ pub fn parse(body: &[u8], feed_url: &str) -> Result<Feed, String> {
         .parse(body)
         .map_err(|e| format!("not a feed: {e}"))?;
 
-    // Atom and JSON Feed say of each text whether it is HTML. RSS does not,
-    // and there a description is HTML by custom.
+    // Atom and JSON Feed say of each text whether it is HTML, and RSS does not.
     let typed = matches!(parsed.feed_type, FeedType::Atom | FeedType::JSON);
-    // Most feeds list the newest entry first, and some the oldest. An entry
-    // without a time keeps its place among its neighbours.
+    // Most feeds list the newest item first, and some the oldest. An item
+    // without a time is sorted by the last time before it, and as the sort
+    // is stable, keeps its place among its neighbours.
+    let mut items: Vec<(i64, model::Entry)> = Vec::new();
     let mut last = i64::MAX;
-    let mut entries: Vec<(i64, model::Entry)> = parsed
-        .entries
-        .into_iter()
-        .map(|e| {
-            last = time(&e).unwrap_or(last);
-            (last, e)
-        })
-        .collect();
-    entries.sort_by_key(|(time, _)| Reverse(*time));
+    for item in parsed.entries {
+        last = time(&item).unwrap_or(last);
+        items.push((last, item));
+    }
+    items.sort_by_key(|(time, _)| Reverse(*time));
+
+    let named = parsed.title.as_ref().map(plain_title).unwrap_or_default();
+    let title = if named.is_empty() { feed_url } else { &named };
     Ok(Feed {
-        title: parsed
-            .title
-            .map(|t| plain(&t.content, markup(&t.content_type)))
-            .filter(|t| !t.is_empty())
-            .map_or_else(|| cut(feed_url, TITLE_CHARS), |t| cut(&t, TITLE_CHARS)),
+        title: cut(title, TITLE_CHARS),
         site_url: article_link(&parsed.links),
-        entries: entries
+        entries: items
             .into_iter()
             .take(ENTRIES)
-            .filter_map(|(_, e)| entry(e, typed, feed_url))
+            .filter_map(|(_, item)| entry(item, typed, feed_url))
             .collect(),
     })
 }
 
-fn entry(e: model::Entry, typed: bool, feed_url: &str) -> Option<Entry> {
-    let link = article_link(&e.links);
-    let published_at = time(&e);
-    let picture = picture(&e, typed, link.as_deref().unwrap_or(feed_url));
-    let description = e
-        .summary
-        .map(|t| (t.content, t.content_type))
-        .or_else(|| e.content.and_then(|c| Some((c.body?, c.content_type))))
-        .map(|(text, kind)| plain(&text, if typed { markup(&kind) } else { Markup::Html }))
-        .unwrap_or_default();
-    let headline = e
-        .title
-        .map(|t| plain(&t.content, markup(&t.content_type)))
-        .filter(|t| !t.is_empty())
-        .or_else(|| (!description.is_empty()).then(|| cut(&description, HEADLINE_FROM_DESCRIPTION)))
-        .or_else(|| link.clone())?;
-    let id_in_feed = if e.id.is_empty() {
+/// The entry that an item of the feed gives, or nothing when the item has
+/// nothing to show or no id to keep.
+fn entry(item: model::Entry, typed: bool, feed_url: &str) -> Option<Entry> {
+    let link = article_link(&item.links);
+    let published_at = time(&item);
+    let picture = picture(&item, typed, link.as_deref().unwrap_or(feed_url));
+    let description = description_text(&item, typed);
+    let discussion_link = discussion_link(&item, link.as_deref());
+    // An entry without a title takes the beginning of its description for
+    // one, and without either its link.
+    let title = item.title.as_ref().map(plain_title).unwrap_or_default();
+    let headline = if !title.is_empty() {
+        title
+    } else if !description.is_empty() {
+        cut(&description, HEADLINE_FROM_DESCRIPTION)
+    } else if let Some(link) = &link {
+        link.clone()
+    } else {
+        return None;
+    };
+    let id_in_feed = if item.id.is_empty() {
         cut(&description, DESCRIPTION_CHARS)
     } else {
-        e.id
+        item.id
     };
+    // An id is often the address of the article, and may be as long as one.
     if id_in_feed.is_empty() || id_in_feed.len() > ADDRESS_BYTES {
         return None;
     }
-    // A blog names the comments under its article. A discussion is one that
-    // goes on elsewhere, and there the feed puts in the place of a
+    // Where a discussion goes on elsewhere, the feed puts in the place of a
     // description what is about the discussion.
-    let discussion_link = e
-        .links
-        .iter()
-        .filter(|l| l.target == Some(LinkTarget::Comments))
-        .find_map(|l| web_link(&l.href))
-        .filter(|d| !link.as_deref().is_some_and(|link| same_page(link, d)));
-    let description = match discussion_link {
-        Some(_) => String::new(),
-        None => cut(&description, DESCRIPTION_CHARS),
+    let description = if discussion_link.is_some() {
+        String::new()
+    } else {
+        cut(&description, DESCRIPTION_CHARS)
     };
     Some(Entry {
         id_in_feed,
@@ -135,61 +131,123 @@ fn entry(e: model::Entry, typed: bool, feed_url: &str) -> Option<Entry> {
     })
 }
 
-/// The picture of an entry: the widest media file that is a picture, else
+/// The description of an item as plain text: its summary, else its content.
+fn description_text(item: &model::Entry, typed: bool) -> String {
+    if let Some(summary) = &item.summary {
+        plain(&summary.content, body_markup(&summary.content_type, typed))
+    } else if let Some(content) = &item.content
+        && let Some(body) = &content.body
+    {
+        plain(body, body_markup(&content.content_type, typed))
+    } else {
+        String::new()
+    }
+}
+
+/// The address where a discussion of the item goes on elsewhere. The
+/// comments that a blog names under its own article are no such discussion.
+fn discussion_link(item: &model::Entry, link: Option<&str>) -> Option<String> {
+    let comments = item
+        .links
+        .iter()
+        .filter(|l| l.target == Some(LinkTarget::Comments))
+        .find_map(|l| web_link(&l.href))?;
+    match link {
+        Some(link) if same_page(link, &comments) => None,
+        _ => Some(comments),
+    }
+}
+
+/// A title as plain text.
+fn plain_title(title: &model::Text) -> String {
+    plain(&title.content, markup(&title.content_type))
+}
+
+/// The picture of an item: the widest media file that is a picture, else
 /// the widest thumbnail, else an enclosed picture, else the first picture in
 /// the text. An address in the text may be written from `page` on.
-fn picture(e: &model::Entry, typed: bool, page: &str) -> Option<String> {
-    let files = e.media.iter().flat_map(|m| &m.content).filter(|c| {
-        let named = c.url.as_ref().is_some_and(|url| {
+fn picture(item: &model::Entry, typed: bool, page: &str) -> Option<String> {
+    media_file(item)
+        .or_else(|| thumbnail(item))
+        .or_else(|| enclosure(item))
+        .or_else(|| picture_in_text(item, typed, page))
+}
+
+/// The widest media file of the item that is a picture.
+fn media_file(item: &model::Entry) -> Option<String> {
+    let files = item.media.iter().flat_map(|m| &m.content);
+    let widest = files
+        .filter(|file| is_picture_file(file))
+        .max_by_key(|file| file.width)?;
+    web_link(widest.url.as_ref()?.as_str())
+}
+
+/// Whether a media file is a picture, as its type says, or without a type
+/// the ending of its address.
+fn is_picture_file(file: &model::MediaContent) -> bool {
+    match &file.content_type {
+        Some(kind) => kind.ty().as_str() == "image",
+        None => file.url.as_ref().is_some_and(|url| {
             let path = url.path().to_ascii_lowercase();
             [".jpg", ".jpeg", ".png", ".webp", ".gif"]
                 .iter()
                 .any(|ending| path.ends_with(ending))
-        });
-        match &c.content_type {
-            Some(kind) => kind.ty().as_str() == "image",
-            None => named,
-        }
-    });
-    let file = files
-        .max_by_key(|c| c.width)
-        .and_then(|c| web_link(c.url.as_ref()?.as_str()));
-    let thumbnail = || {
-        let thumbnails = e.media.iter().flat_map(|m| &m.thumbnails);
-        web_link(&thumbnails.max_by_key(|t| t.image.width)?.image.uri)
+        }),
+    }
+}
+
+/// The widest thumbnail of the item.
+fn thumbnail(item: &model::Entry) -> Option<String> {
+    let thumbnails = item.media.iter().flat_map(|m| &m.thumbnails);
+    let widest = thumbnails.max_by_key(|t| t.image.width)?;
+    web_link(&widest.image.uri)
+}
+
+/// The first picture that the item encloses.
+fn enclosure(item: &model::Entry) -> Option<String> {
+    let enclosed = item.links.iter().find(|l| {
+        l.rel.as_deref() == Some("enclosure")
+            && l.media_type
+                .as_deref()
+                .is_some_and(|kind| kind.starts_with("image/"))
+    })?;
+    web_link(&enclosed.href)
+}
+
+/// The first picture in the text of the item: in its content, else in its
+/// summary. Its address may be written from `page` on.
+fn picture_in_text(item: &model::Entry, typed: bool, page: &str) -> Option<String> {
+    let written = if let Some(content) = &item.content
+        && let Some(body) = &content.body
+        && let Some(written) = picture_in(body, &content.content_type, typed)
+    {
+        written
+    } else if let Some(summary) = &item.summary
+        && let Some(written) = picture_in(&summary.content, &summary.content_type, typed)
+    {
+        written
+    } else {
+        return None;
     };
-    let enclosed = || {
-        let pictures = e.links.iter().filter(|l| {
-            l.rel.as_deref() == Some("enclosure")
-                && l.media_type
-                    .as_deref()
-                    .is_some_and(|kind| kind.starts_with("image/"))
-        });
-        pictures.map(|l| web_link(&l.href)).next()?
-    };
-    let in_text = || {
-        let html = |text: &str, kind: &MediaTypeBuf| {
-            (!typed || markup(kind) == Markup::Html).then(|| first_picture(text))?
-        };
-        let written = e
-            .content
-            .as_ref()
-            .and_then(|c| html(c.body.as_deref()?, &c.content_type))
-            .or_else(|| {
-                e.summary
-                    .as_ref()
-                    .and_then(|t| html(&t.content, &t.content_type))
-            })?;
-        web_link(Url::parse(page).ok()?.join(&written).ok()?.as_str())
-    };
-    file.or_else(thumbnail).or_else(enclosed).or_else(in_text)
+    web_link_on(&Url::parse(page).ok()?, &written)
+}
+
+/// The address of the first picture in the summary or the content of an
+/// item, as it is written there. Only HTML holds pictures.
+fn picture_in(text: &str, kind: &MediaTypeBuf, typed: bool) -> Option<String> {
+    if body_markup(kind, typed) == Markup::Html {
+        first_picture(text)
+    } else {
+        None
+    }
 }
 
 /// The time of publication. Sites write year 1 for "no date", and a time
 /// before 1970 counts as none.
-fn time(e: &model::Entry) -> Option<i64> {
-    let at = e.published.as_ref().or(e.updated.as_ref())?;
-    Some(at.timestamp().as_second()).filter(|&t| t > 0)
+fn time(item: &model::Entry) -> Option<i64> {
+    let at = item.published.as_ref().or(item.updated.as_ref())?;
+    let seconds = at.timestamp().as_second();
+    if seconds > 0 { Some(seconds) } else { None }
 }
 
 fn markup(kind: &MediaTypeBuf) -> Markup {
@@ -200,14 +258,22 @@ fn markup(kind: &MediaTypeBuf) -> Markup {
     }
 }
 
-/// The link to the page itself, as opposed to comments, enclosures and the feed.
+/// What counts as markup in the summary or the content of an item. A typed
+/// feed says it for each text, and in RSS such a text is HTML by custom.
+fn body_markup(kind: &MediaTypeBuf, typed: bool) -> Markup {
+    if typed { markup(kind) } else { Markup::Html }
+}
+
+/// The link to the page itself, as opposed to comments, enclosures and the
+/// feed. A link that is marked as the alternate form of the entry, or not
+/// marked at all, comes before the others.
 fn article_link(links: &[Link]) -> Option<String> {
-    let pages = || links.iter().filter(|l| l.target.is_none());
-    pages()
-        .filter(|l| l.rel.as_deref().is_none_or(|rel| rel == "alternate"))
-        .chain(pages())
-        .find_map(|l| web_link(&l.href))
-        .map(untracked)
+    let pages: Vec<&Link> = links.iter().filter(|l| l.target.is_none()).collect();
+    let preferred = pages
+        .iter()
+        .filter(|l| l.rel.as_deref().is_none_or(|rel| rel == "alternate"));
+    let link = preferred.chain(&pages).find_map(|l| web_link(&l.href))?;
+    Some(untracked(link))
 }
 
 /// The address of an article without the `utm_` marks by which a site counts
@@ -218,6 +284,8 @@ fn untracked(link: String) -> String {
         return link;
     };
     let tracking = |name: &str| name.starts_with("utm_");
+    // An address without such marks stays as it is written: its query is
+    // not written anew.
     if !url.query_pairs().any(|(name, _)| tracking(&name)) {
         return link;
     }
@@ -252,13 +320,8 @@ fn same_page(a: &str, b: &str) -> bool {
     a == b
 }
 
-/// Feed content is untrusted: only `http` and `https` links are kept.
-pub fn web_link(href: &str) -> Option<String> {
-    let url = Url::parse(href.trim()).ok()?;
-    (matches!(url.scheme(), "http" | "https") && url.as_str().len() <= ADDRESS_BYTES)
-        .then(|| url.into())
-}
-
+/// `text` up to `chars` characters. A longer text is cut there and ends in
+/// "…", which is one character more.
 fn cut(text: &str, chars: usize) -> String {
     match text.char_indices().nth(chars) {
         Some((end, _)) => format!("{}…", text[..end].trim_end()),
@@ -306,23 +369,6 @@ mod tests {
     fn cut_keeps_whole_characters() {
         assert_eq!(cut("привет мир", 6), "привет…");
         assert_eq!(cut("short", 10), "short");
-    }
-
-    #[test]
-    fn only_web_links_are_kept() {
-        assert_eq!(
-            web_link(" https://example.org/a "),
-            Some("https://example.org/a".into())
-        );
-        assert_eq!(web_link("javascript:alert(1)"), None);
-        assert_eq!(web_link("/relative"), None);
-        assert_eq!(
-            web_link(&format!(
-                "https://example.org/{}",
-                "a".repeat(ADDRESS_BYTES)
-            )),
-            None
-        );
     }
 
     #[test]

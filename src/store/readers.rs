@@ -3,10 +3,11 @@
 //! A device keeps a token and shows it with every request. The file holds
 //! the hash of the token, from which the token cannot be made.
 
-use rusqlite::{Connection, ErrorCode, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, named_params, params};
 use serde::Serialize;
 
-use super::{DEFAULT_FOLDER, Error, Result, Store, found};
+use super::folders::DEFAULT_FOLDER;
+use super::{Error, Result, Store, found, name_taken};
 
 /// A session ends after this many seconds without use.
 pub const SESSION_LASTS: i64 = 90 * 24 * 60 * 60;
@@ -47,8 +48,9 @@ pub struct Device {
     pub current: bool,
 }
 
+/// A reader in the list that the owner sees.
 #[derive(Serialize)]
-pub struct Person {
+pub struct Reader {
     pub id: i64,
     /// Absent until the reader takes up the invitation.
     pub name: Option<String>,
@@ -61,33 +63,36 @@ pub struct Account {
     pub is_owner: bool,
     pub devices: Vec<Device>,
     /// All readers, for the owner.
-    pub readers: Vec<Person>,
+    pub readers: Vec<Reader>,
 }
 
 impl Store {
     /// The id and the password hash of the reader with the name.
-    pub fn password_of(&self, name: &str) -> Result<Option<(i64, String)>> {
-        Ok(self
+    pub fn reader_and_password(&self, name: &str) -> Result<Option<(i64, String)>> {
+        let found = self
             .conn
             .query_row(
                 "SELECT id, password FROM reader WHERE name_key = ?1 AND password IS NOT NULL",
                 [name_key(name)],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
-            .optional()?)
+            .optional()?;
+        Ok(found)
     }
 
     /// The password hash of a reader who has come.
     pub fn password(&self, reader: i64) -> Result<String> {
-        Ok(self
-            .conn
-            .query_row("SELECT password FROM reader WHERE id = ?1", [reader], |r| {
-                r.get(0)
-            })?)
+        let password = self.conn.query_row(
+            "SELECT password FROM reader WHERE id = ?1",
+            [reader],
+            |row| row.get(0),
+        )?;
+        Ok(password)
     }
 
     /// Signs a device in.
     pub fn sign_in(&mut self, reader: i64, token_hash: &str, device: &str, now: i64) -> Result<()> {
+        // The sessions that have expired go, those of every reader.
         self.conn.execute(
             "DELETE FROM session WHERE used_at <= ?1",
             [now - SESSION_LASTS],
@@ -96,17 +101,16 @@ impl Store {
         Ok(())
     }
 
-    /// The session of a token, while it lasts.
+    /// The session of a token, when it has not expired.
     pub fn session(&mut self, token_hash: &str, now: i64) -> Result<Option<Session>> {
-        let found = self
-            .conn
-            .prepare_cached(
-                "SELECT s.id, s.reader_id, r.is_owner, s.used_at
-                 FROM session s JOIN reader r ON r.id = s.reader_id
-                 WHERE s.token_hash = ?1 AND s.used_at > ?2",
-            )?
-            .query_row(params![token_hash, now - SESSION_LASTS], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, i64>(3)?))
+        let mut query = self.conn.prepare_cached(
+            "SELECT s.id, s.reader_id, r.is_owner, s.used_at
+             FROM session s JOIN reader r ON r.id = s.reader_id
+             WHERE s.token_hash = ?1 AND s.used_at > ?2",
+        )?;
+        let found: Option<(i64, i64, bool, i64)> = query
+            .query_row(params![token_hash, now - SESSION_LASTS], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
             })
             .optional()?;
         let Some((id, reader, is_owner, used_at)) = found else {
@@ -127,10 +131,11 @@ impl Store {
 
     /// Signs one device of the reader out.
     pub fn sign_out(&mut self, reader: i64, session: i64) -> Result<()> {
-        found(self.conn.execute(
+        let removed = self.conn.execute(
             "DELETE FROM session WHERE reader_id = ?1 AND id = ?2",
             [reader, session],
-        )?)
+        )?;
+        found(removed)
     }
 
     pub fn sign_out_everywhere(&mut self, reader: i64) -> Result<()> {
@@ -143,36 +148,11 @@ impl Store {
         let name = self.conn.query_row(
             "SELECT name FROM reader WHERE id = ?1",
             [session.reader],
-            |r| r.get(0),
+            |row| row.get(0),
         )?;
-        let devices = self
-            .conn
-            .prepare_cached(
-                "SELECT id, device, created_at, used_at FROM session
-                 WHERE reader_id = ?1 AND used_at > ?2 ORDER BY used_at DESC, id DESC",
-            )?
-            .query_map([session.reader, now - SESSION_LASTS], |r| {
-                let id = r.get(0)?;
-                Ok(Device {
-                    id,
-                    device: r.get(1)?,
-                    created_at: r.get(2)?,
-                    used_at: r.get(3)?,
-                    current: id == session.id,
-                })
-            })?
-            .collect::<rusqlite::Result<_>>()?;
+        let devices = self.devices(session, now)?;
         let readers = if session.is_owner {
-            self.conn
-                .prepare_cached("SELECT id, name, is_owner FROM reader ORDER BY id")?
-                .query_map([], |r| {
-                    Ok(Person {
-                        id: r.get(0)?,
-                        name: r.get(1)?,
-                        is_owner: r.get(2)?,
-                    })
-                })?
-                .collect::<rusqlite::Result<_>>()?
+            self.readers()?
         } else {
             Vec::new()
         };
@@ -184,13 +164,50 @@ impl Store {
         })
     }
 
+    /// The devices that the reader of the session is signed in on, the last
+    /// used first.
+    fn devices(&self, session: Session, now: i64) -> Result<Vec<Device>> {
+        let mut query = self.conn.prepare_cached(
+            "SELECT id, device, created_at, used_at FROM session
+             WHERE reader_id = ?1 AND used_at > ?2 ORDER BY used_at DESC, id DESC",
+        )?;
+        let rows = query.query_map([session.reader, now - SESSION_LASTS], |row| {
+            let id = row.get(0)?;
+            Ok(Device {
+                id,
+                device: row.get(1)?,
+                created_at: row.get(2)?,
+                used_at: row.get(3)?,
+                current: id == session.id,
+            })
+        })?;
+        let devices: Vec<Device> = rows.collect::<rusqlite::Result<_>>()?;
+        Ok(devices)
+    }
+
+    /// Every reader, in the order in which they were added.
+    fn readers(&self) -> Result<Vec<Reader>> {
+        let mut query = self
+            .conn
+            .prepare_cached("SELECT id, name, is_owner FROM reader ORDER BY id")?;
+        let rows = query.query_map([], |row| {
+            Ok(Reader {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                is_owner: row.get(2)?,
+            })
+        })?;
+        let readers: Vec<Reader> = rows.collect::<rusqlite::Result<_>>()?;
+        Ok(readers)
+    }
+
     /// Gives the reader a new password. The other devices are signed out,
     /// and an invitation that waits is void.
-    pub fn set_password(&mut self, session: Session, password: &str) -> Result<()> {
+    pub fn set_password(&mut self, session: Session, password_hash: &str) -> Result<()> {
         let tx = self.conn.transaction()?;
         tx.execute(
             "UPDATE reader SET password = ?2 WHERE id = ?1",
-            params![session.reader, password],
+            params![session.reader, password_hash],
         )?;
         tx.execute(
             "DELETE FROM session WHERE reader_id = ?1 AND id <> ?2",
@@ -200,7 +217,8 @@ impl Store {
             "DELETE FROM invitation WHERE reader_id = ?1",
             [session.reader],
         )?;
-        Ok(tx.commit()?)
+        tx.commit()?;
+        Ok(())
     }
 
     /// Adds a reader who has yet to come, with an invitation.
@@ -223,16 +241,18 @@ impl Store {
     /// Gives a reader a new invitation, in place of an earlier one. It lets
     /// a reader who has come choose a new password.
     pub fn invite_again(&mut self, reader: i64, token_hash: &str, expires_at: i64) -> Result<()> {
-        found(self.conn.execute(
+        // An unknown reader gives the SELECT no row, and so `NotFound`.
+        let invited = self.conn.execute(
             "INSERT OR REPLACE INTO invitation (reader_id, token_hash, expires_at)
              SELECT id, ?2, ?3 FROM reader WHERE id = ?1",
             params![reader, token_hash, expires_at],
-        )?)
+        )?;
+        found(invited)
     }
 
-    /// Whom the invitation is for, while it holds.
+    /// Whom the invitation is for, when it has not expired.
     pub fn invited(&self, token_hash: &str, now: i64) -> Result<Invited> {
-        let (_, name) = invited(&self.conn, token_hash, now)?;
+        let (_, name) = invited_reader(&self.conn, token_hash, now)?;
         Ok(Invited { name })
     }
 
@@ -243,32 +263,30 @@ impl Store {
         &mut self,
         token_hash: &str,
         name: Option<&str>,
-        password: &str,
+        password_hash: &str,
         session_hash: &str,
         device: &str,
         now: i64,
     ) -> Result<()> {
         let tx = self.conn.transaction()?;
-        let (reader, known) = invited(&tx, token_hash, now)?;
-        if known.is_none() {
+        let (reader, current_name) = invited_reader(&tx, token_hash, now)?;
+        if current_name.is_none() {
             let name = name.ok_or(Error::NameNeeded)?;
             tx.execute(
                 "UPDATE reader SET name = ?2, name_key = ?3 WHERE id = ?1",
                 params![reader, name, name_key(name)],
             )
-            .map_err(|e| match e.sqlite_error_code() {
-                Some(ErrorCode::ConstraintViolation) => Error::ReaderNameTaken,
-                _ => Error::Db(e),
-            })?;
+            .map_err(|e| name_taken(e, Error::ReaderNameTaken))?;
         }
         tx.execute(
             "UPDATE reader SET password = ?2 WHERE id = ?1",
-            params![reader, password],
+            params![reader, password_hash],
         )?;
         tx.execute("DELETE FROM invitation WHERE reader_id = ?1", [reader])?;
         tx.execute("DELETE FROM session WHERE reader_id = ?1", [reader])?;
         add_session(&tx, reader, session_hash, device, now)?;
-        Ok(tx.commit()?)
+        tx.commit()?;
+        Ok(())
     }
 
     /// Removes a reader with all that is theirs. The feeds and their entries
@@ -276,15 +294,18 @@ impl Store {
     pub fn remove_reader(&mut self, id: i64) -> Result<()> {
         let tx = self.conn.transaction()?;
         let is_owner: Option<bool> = tx
-            .query_row("SELECT is_owner FROM reader WHERE id = ?1", [id], |r| {
-                r.get(0)
+            .query_row("SELECT is_owner FROM reader WHERE id = ?1", [id], |row| {
+                row.get(0)
             })
             .optional()?;
         match is_owner {
             None => return Err(Error::NotFound),
-            Some(true) => return Err(Error::Owner),
+            Some(true) => return Err(Error::OwnerStays),
             Some(false) => {}
         }
+        // SQLite refuses to delete a row that another row points at, so the
+        // rows that point go first: the tags before the sources, the sources
+        // before the folders, and all of them before the reader.
         tx.execute(
             "DELETE FROM source_tag WHERE source_id IN (SELECT id FROM source WHERE reader_id = ?1)",
             [id],
@@ -301,31 +322,34 @@ impl Store {
             tx.execute(&format!("DELETE FROM {theirs} WHERE reader_id = ?1"), [id])?;
         }
         tx.execute("DELETE FROM reader WHERE id = ?1", [id])?;
-        Ok(tx.commit()?)
+        tx.commit()?;
+        Ok(())
     }
 
     /// The reader with the name.
     pub fn reader_named(&self, name: &str) -> Result<Option<i64>> {
-        Ok(self
+        let found = self
             .conn
             .query_row(
                 "SELECT id FROM reader WHERE name_key = ?1",
                 [name_key(name)],
-                |r| r.get(0),
+                |row| row.get(0),
             )
-            .optional()?)
+            .optional()?;
+        Ok(found)
     }
 
     /// The owner, while they have no password.
     pub fn owner_to_come(&self) -> Result<Option<i64>> {
-        Ok(self
+        let found = self
             .conn
             .query_row(
                 "SELECT id FROM reader WHERE is_owner = 1 AND password IS NULL",
                 [],
-                |r| r.get(0),
+                |row| row.get(0),
             )
-            .optional()?)
+            .optional()?;
+        Ok(found)
     }
 }
 
@@ -335,36 +359,47 @@ fn add_session(
     token_hash: &str,
     device: &str,
     now: i64,
-) -> rusqlite::Result<()> {
+) -> Result<()> {
     conn.execute(
         "INSERT INTO session (reader_id, token_hash, device, created_at, used_at)
-         VALUES (?1, ?2, ?3, ?4, ?4)",
-        params![reader, token_hash, device, now],
-    )
-    .map(drop)
+         VALUES (:reader, :token_hash, :device, :now, :now)",
+        named_params! {
+            ":reader": reader,
+            ":token_hash": token_hash,
+            ":device": device,
+            ":now": now,
+        },
+    )?;
+    Ok(())
 }
 
-/// The reader of an invitation that holds, and their name.
-fn invited(conn: &Connection, token_hash: &str, now: i64) -> Result<(i64, Option<String>)> {
-    conn.query_row(
-        "SELECT r.id, r.name FROM invitation i JOIN reader r ON r.id = i.reader_id
-         WHERE i.token_hash = ?1 AND i.expires_at > ?2",
-        params![token_hash, now],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )
-    .optional()?
-    .ok_or(Error::NotFound)
+/// The reader of an invitation that has not expired, and their name.
+fn invited_reader(conn: &Connection, token_hash: &str, now: i64) -> Result<(i64, Option<String>)> {
+    let found = conn
+        .query_row(
+            "SELECT r.id, r.name FROM invitation i JOIN reader r ON r.id = i.reader_id
+             WHERE i.token_hash = ?1 AND i.expires_at > ?2",
+            params![token_hash, now],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    found.ok_or(Error::NotFound)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::View;
+    use crate::store::tests::{
+        ALL, GUEST, ME, NOW, add, entry, feed, fetched, headlines, id, seen_of, unseen_of,
+        with_guest,
+    };
 
-    const NOW: i64 = 1_800_000_000;
     const SAFARI: &str = "Safari on Mac";
 
-    /// A store whose owner has come as Ben, signed in with the token "mac".
-    fn store() -> (Store, i64) {
+    /// A store without sources whose owner has come as Ben, signed in with
+    /// the token "mac".
+    fn signed_in_owner() -> (Store, i64) {
         let mut s = Store::open(":memory:").unwrap();
         let owner = s.owner_to_come().unwrap().unwrap();
         s.invite_again(owner, "first", NOW + 10).unwrap();
@@ -396,7 +431,10 @@ mod tests {
             .unwrap();
         assert!(matches!(s.invited("second", NOW), Err(Error::NotFound)));
         assert_eq!(s.owner_to_come().unwrap(), None);
-        assert_eq!(s.password_of("ben").unwrap(), Some((owner, "hash".into())));
+        assert_eq!(
+            s.reader_and_password("ben").unwrap(),
+            Some((owner, "hash".into()))
+        );
         assert_eq!(s.reader_named("BEN").unwrap(), Some(owner));
         let session = s.session("mac", NOW).unwrap().unwrap();
         assert!(session.is_owner && session.reader == owner && !session.renewed);
@@ -404,9 +442,9 @@ mod tests {
 
     #[test]
     fn an_invited_reader_has_a_folder_and_a_name_of_their_own() {
-        let (mut s, owner) = store();
+        let (mut s, owner) = signed_in_owner();
         let guest = s.invite("guest", NOW + 10).unwrap();
-        assert_eq!(s.password_of("Ада").unwrap(), None);
+        assert_eq!(s.reader_and_password("Ада").unwrap(), None);
         let taken = s.accept("guest", Some("BEN"), "hash", "phone", SAFARI, NOW);
         assert!(matches!(taken, Err(Error::ReaderNameTaken)));
         s.accept("guest", Some("Ада"), "hers", "phone", SAFARI, NOW)
@@ -424,7 +462,10 @@ mod tests {
         s.accept("again", Some("Another"), "new", "tablet", SAFARI, NOW)
             .unwrap();
         assert!(s.session("phone", NOW).unwrap().is_none());
-        assert_eq!(s.password_of("ада").unwrap(), Some((guest, "new".into())));
+        assert_eq!(
+            s.reader_and_password("ада").unwrap(),
+            Some((guest, "new".into()))
+        );
         let third = s.invite("third", NOW + 10).unwrap();
         let taken = s.accept("third", Some("АДА"), "hash", "phone", SAFARI, NOW);
         assert!(matches!(taken, Err(Error::ReaderNameTaken)));
@@ -433,7 +474,11 @@ mod tests {
         let mine = s.session("mac", NOW).unwrap().unwrap();
         let names = |s: &Store, session| -> Vec<Option<String>> {
             let account = s.account(session, NOW).unwrap();
-            account.readers.into_iter().map(|r| r.name).collect()
+            account
+                .readers
+                .into_iter()
+                .map(|reader| reader.name)
+                .collect()
         };
         assert_eq!(names(&s, mine), [Some("Ben".into()), Some("Ада".into())]);
         let hers = s.session("tablet", NOW).unwrap().unwrap();
@@ -444,7 +489,7 @@ mod tests {
 
     #[test]
     fn a_session_lasts_while_it_is_used() {
-        let (mut s, _) = store();
+        let (mut s, _) = signed_in_owner();
         let at = |s: &mut Store, now| s.session("mac", now).unwrap();
         assert!(!at(&mut s, NOW + NOTED_EVERY - 1).unwrap().renewed);
         assert!(at(&mut s, NOW + NOTED_EVERY).unwrap().renewed);
@@ -453,13 +498,13 @@ mod tests {
         assert!(at(&mut s, end - 1).is_some());
         assert!(s.session("another", NOW).unwrap().is_none());
 
-        let mut s = store().0;
+        let mut s = signed_in_owner().0;
         assert!(at(&mut s, NOW + SESSION_LASTS).is_none());
     }
 
     #[test]
     fn devices_are_signed_out_one_by_one_and_by_a_new_password() {
-        let (mut s, owner) = store();
+        let (mut s, owner) = signed_in_owner();
         s.sign_in(owner, "phone", "Safari on iPhone", NOW + 1)
             .unwrap();
         s.sign_in(owner, "tablet", "Safari on iPad", NOW + 2)
@@ -495,5 +540,137 @@ mod tests {
 
         s.sign_out_everywhere(owner).unwrap();
         assert!(s.session("mac", NOW + 3).unwrap().is_none());
+    }
+
+    #[test]
+    fn readers_share_a_feed_and_each_has_a_timeline() {
+        let (mut s, later) = with_guest();
+        // The reader who had the feed got a4 as from any fetch.
+        assert_eq!(unseen_of(&s, ME), ["a1", "a2", "a3", "a4"]);
+        assert_eq!(unseen_of(&s, GUEST), ["a4"]);
+        assert_eq!(s.due(later).unwrap().len(), 1);
+
+        // a1 is not in the timeline of the guest and gets no mark there.
+        s.mark_seen(GUEST, &[id(&s, "a4"), id(&s, "a1")]).unwrap();
+        assert_eq!(seen_of(&s, GUEST), ["a4"]);
+        assert!(unseen_of(&s, GUEST).is_empty());
+        assert!(seen_of(&s, ME).is_empty());
+        assert_eq!(unseen_of(&s, ME), ["a1", "a2", "a3", "a4"]);
+        s.skip_to_newest(ME, ALL, s.head().unwrap()).unwrap();
+        assert!(s.can_undo(ME).unwrap());
+        assert!(!s.can_undo(GUEST).unwrap());
+        assert!(!s.undo(GUEST).unwrap());
+        assert!(unseen_of(&s, ME).is_empty());
+
+        s.bookmark(GUEST, id(&s, "a4"), later).unwrap();
+        assert_eq!(headlines(&s.bookmarks(GUEST).unwrap()), ["a4"]);
+        assert!(s.bookmarks(ME).unwrap().is_empty());
+
+        // The guest drops the source, and the feed is asked on for the other reader.
+        s.remove_source(GUEST, 2).unwrap();
+        assert_eq!(s.due(later).unwrap().len(), 1);
+        fetched(&mut s, &feed(vec![entry("a5", Some(later))]), later);
+        assert_eq!(unseen_of(&s, ME), ["a5"]);
+        assert_eq!(seen_of(&s, GUEST), ["a4"]);
+        assert!(unseen_of(&s, GUEST).is_empty());
+        s.remove_source(ME, 1).unwrap();
+        assert!(s.due(later).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_reader_reaches_nothing_of_another() {
+        let (mut s, later) = with_guest();
+        let f = feed(vec![entry("b1", Some(later))]);
+        add(&mut s, "https://example.org/b", None, &f, later).unwrap();
+        let b1 = id(&s, "b1");
+        s.add_folder(ME, "Photo").unwrap();
+        // The folders: 1 is the owner's default one, 2 the guest's, 3 the owner's Photo.
+        s.add_folder(GUEST, "Photo").unwrap();
+
+        assert!(matches!(s.bookmark(GUEST, b1, later), Err(Error::NotFound)));
+        assert!(matches!(s.picture(GUEST, b1), Err(Error::NotFound)));
+        s.mark_seen(GUEST, &[b1]).unwrap();
+        assert_eq!(unseen_of(&s, ME), ["a1", "a2", "a3", "a4", "b1"]);
+
+        assert!(matches!(s.remove_source(GUEST, 1), Err(Error::NotFound)));
+        assert!(matches!(
+            s.change_source(GUEST, 1, Some("Theirs"), None),
+            Err(Error::NotFound)
+        ));
+        assert!(matches!(
+            s.tag_source(GUEST, 1, "Theirs", true),
+            Err(Error::NotFound)
+        ));
+        assert!(matches!(
+            s.change_source(GUEST, 2, None, Some(3)),
+            Err(Error::NoSuchFolder)
+        ));
+        assert!(matches!(
+            s.has_source(GUEST, "https://example.org/a", Some(3)),
+            Err(Error::NoSuchFolder)
+        ));
+        assert!(matches!(
+            s.rename_folder(GUEST, 3, "Mine"),
+            Err(Error::NotFound)
+        ));
+        assert!(matches!(s.remove_folder(GUEST, 3), Err(Error::NotFound)));
+        assert!(matches!(
+            s.move_folder(GUEST, 3, true),
+            Err(Error::NotFound)
+        ));
+        let owners_folder = View {
+            folder: Some(1),
+            ..ALL
+        };
+        assert!(s.unseen(GUEST, owners_folder, (0, 0)).unwrap().0.is_empty());
+        assert_eq!(s.sources(GUEST).unwrap().len(), 1);
+        assert_eq!(s.sources(ME).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_removed_reader_leaves_the_feeds_and_nothing_of_their_own() {
+        let (mut s, later) = with_guest();
+        s.mark_seen(GUEST, &[id(&s, "a4")]).unwrap();
+        s.bookmark(GUEST, id(&s, "a4"), later).unwrap();
+        s.mark_opened(GUEST, id(&s, "a4")).unwrap();
+        s.sign_in(GUEST, "token", "Safari on Mac", later).unwrap();
+        s.tag_source(GUEST, 2, "Video", true).unwrap();
+
+        assert!(matches!(s.remove_reader(ME), Err(Error::OwnerStays)));
+        s.remove_reader(GUEST).unwrap();
+        assert!(matches!(s.remove_reader(GUEST), Err(Error::NotFound)));
+        for theirs in [
+            "session",
+            "invitation",
+            "bookmark",
+            "opened",
+            "timeline",
+            "source",
+            "folder",
+        ] {
+            let left: i64 = s
+                .conn
+                .query_row(
+                    &format!("SELECT COUNT(*) FROM {theirs} WHERE reader_id = ?1"),
+                    [GUEST],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(left, 0, "{theirs}");
+        }
+        assert!(
+            !s.conn
+                .prepare("PRAGMA foreign_key_check")
+                .unwrap()
+                .exists([])
+                .unwrap()
+        );
+        let tagged: i64 = s
+            .conn
+            .query_row("SELECT COUNT(*) FROM source_tag", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(tagged, 0);
+        assert_eq!(unseen_of(&s, ME), ["a1", "a2", "a3", "a4"]);
+        assert_eq!(s.due(later).unwrap().len(), 1);
     }
 }

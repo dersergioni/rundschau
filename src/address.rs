@@ -26,8 +26,9 @@ impl Address {
             && url.path() == "/"
             && url.query().is_none()
             && url.fragment().is_none();
-        let Some(name) = url.host_str().filter(|_| bare) else {
-            return Err(format!("{text} is more than a scheme, a name and a port"));
+        let name = match url.host_str() {
+            Some(name) if bare => name,
+            _ => return Err(format!("{text} is more than a scheme, a name and a port")),
         };
         Ok(Address {
             origin: url.origin().ascii_serialization(),

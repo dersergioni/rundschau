@@ -29,10 +29,9 @@ struct Tag<'a> {
     len: usize,
 }
 
-impl Tag<'_> {
-    fn is(&self, names: &[&str]) -> bool {
-        names.iter().any(|n| self.name.eq_ignore_ascii_case(n))
-    }
+/// Whether `name` is one of `names`, whatever the case of its letters.
+fn is_one_of(name: &str, names: &[&str]) -> bool {
+    names.iter().any(|n| name.eq_ignore_ascii_case(n))
 }
 
 /// Removes the markup, decodes the character references and puts the text on one line.
@@ -42,17 +41,17 @@ pub fn plain(input: &str, markup: Markup) -> String {
     while let Some(open) = rest.find('<') {
         text.push_str(&rest[..open]);
         rest = &rest[open..];
-        let Some(tag) = tag(rest, markup) else {
+        let Some(tag) = tag_at_start(rest, markup) else {
             // A "<" that opens no tag stays, as in "a < b".
             text.push('<');
             rest = &rest[1..];
             continue;
         };
-        if !tag.is(&FORMATTING) {
+        if !is_one_of(tag.name, &FORMATTING) {
             text.push(' ');
         }
         rest = &rest[tag.len..];
-        if !tag.closing && tag.is(&UNSHOWN) {
+        if !tag.closing && is_one_of(tag.name, &UNSHOWN) {
             rest = after_closing(rest, tag.name);
         }
     }
@@ -63,23 +62,32 @@ pub fn plain(input: &str, markup: Markup) -> String {
         .join(" ")
 }
 
-/// A folder name or a source title is at most this long.
-pub const NAME_CHARS: usize = 100;
-
 /// A picture with a side under this many pixels is a sign, such as a smiley
 /// or a counter, and not the picture of an entry.
 pub const SIGN_PIXELS: u32 = 100;
 
 /// The address of the first picture in `html` that is not a sign.
 pub fn first_picture(html: &str) -> Option<String> {
-    opening(html, "img").find_map(|img| {
-        let sign = ["width", "height"].iter().any(|side| {
-            attribute(img, side)
-                .and_then(|px| px.parse::<u32>().ok())
-                .is_some_and(|px| px < SIGN_PIXELS)
-        });
-        address(img, "src").filter(|_| !sign)
-    })
+    for img in opening(html, "img") {
+        if is_sign(img) {
+            continue;
+        }
+        if let Some(src) = address(img, "src") {
+            return Some(src);
+        }
+    }
+    None
+}
+
+/// Whether the tag `img` shows a sign, as the size that it gives tells.
+fn is_sign(img: &str) -> bool {
+    for side in ["width", "height"] {
+        let pixels = attribute(img, side).and_then(|px| px.parse::<u32>().ok());
+        if pixels.is_some_and(|px| px < SIGN_PIXELS) {
+            return true;
+        }
+    }
+    false
 }
 
 /// The address of the picture that a page names for itself, for a site that
@@ -92,84 +100,94 @@ pub fn page_picture(html: &str) -> Option<String> {
         "twitter:image",
         "twitter:image:src",
     ];
-    opening(html, "meta").find_map(|meta| {
+    for meta in opening(html, "meta") {
         let names_it = ["property", "name"]
             .iter()
             .filter_map(|key| attribute(meta, key))
-            .any(|name| NAMES.iter().any(|n| name.trim().eq_ignore_ascii_case(n)));
-        address(meta, "content").filter(|_| names_it)
-    })
+            .any(|name| is_one_of(name.trim(), &NAMES));
+        if names_it && let Some(content) = address(meta, "content") {
+            return Some(content);
+        }
+    }
+    None
 }
 
 /// The addresses of the feeds that a page declares, as they are written
 /// there and in their order.
 pub fn declared_feeds(html: &str) -> Vec<String> {
+    opening(html, "link")
+        .into_iter()
+        .filter(|link| declares_feed(link))
+        .filter_map(|link| address(link, "href"))
+        .collect()
+}
+
+/// Whether the tag `link` declares a feed: an alternate form of the page
+/// in one of the kinds of feeds.
+fn declares_feed(link: &str) -> bool {
     const KINDS: [&str; 4] = [
         "application/rss+xml",
         "application/atom+xml",
         "application/rdf+xml",
         "application/feed+json",
     ];
-    let declares = |link: &str| {
-        let alternate = attribute(link, "rel").is_some_and(|rel| {
-            rel.split_ascii_whitespace()
-                .any(|r| r.eq_ignore_ascii_case("alternate"))
-        });
-        // The kind without what may follow it, such as a charset.
-        let kind = attribute(link, "type").and_then(|kind| kind.split(';').next());
-        alternate
-            && kind.is_some_and(|kind| KINDS.iter().any(|k| kind.trim().eq_ignore_ascii_case(k)))
-    };
-    opening(html, "link")
-        .filter(|link| declares(link))
-        .filter_map(|link| address(link, "href"))
-        .collect()
+    let alternate = attribute(link, "rel").is_some_and(|rel| {
+        rel.split_ascii_whitespace()
+            .any(|r| r.eq_ignore_ascii_case("alternate"))
+    });
+    // The kind without what may follow it, such as a charset.
+    let kind = attribute(link, "type").and_then(|kind| kind.split(';').next());
+    alternate && kind.is_some_and(|kind| is_one_of(kind.trim(), &KINDS))
 }
 
 /// The address that the attribute `name` of a tag holds, when it holds one.
 fn address(tag: &str, name: &str) -> Option<String> {
     let written = html_escape::decode_html_entities(attribute(tag, name)?);
-    Some(written.trim().to_string()).filter(|address| !address.is_empty())
+    let address = written.trim();
+    if address.is_empty() {
+        None
+    } else {
+        Some(address.to_string())
+    }
 }
 
 /// The tags of `html` that open an element `name`, each as it is written.
 /// What a script or a style sheet holds is no tag.
-fn opening<'a>(html: &'a str, name: &'static str) -> impl Iterator<Item = &'a str> {
+fn opening<'a>(html: &'a str, name: &str) -> Vec<&'a str> {
+    let mut found = Vec::new();
     let mut rest = html;
-    std::iter::from_fn(move || {
-        while let Some(open) = rest.find('<') {
-            rest = &rest[open..];
-            let Some(tag) = tag(rest, Markup::Html) else {
-                rest = &rest[1..];
-                continue;
-            };
-            let whole = &rest[..tag.len];
-            rest = &rest[tag.len..];
-            if tag.closing {
-                continue;
-            }
-            if tag.is(&UNSHOWN) {
-                rest = after_closing(rest, tag.name);
-            }
-            if tag.is(&[name]) {
-                return Some(whole);
-            }
+    while let Some(open) = rest.find('<') {
+        rest = &rest[open..];
+        let Some(tag) = tag_at_start(rest, Markup::Html) else {
+            rest = &rest[1..];
+            continue;
+        };
+        let whole = &rest[..tag.len];
+        rest = &rest[tag.len..];
+        if tag.closing {
+            continue;
         }
-        None
-    })
+        if is_one_of(tag.name, &UNSHOWN) {
+            rest = after_closing(rest, tag.name);
+        }
+        if tag.name.eq_ignore_ascii_case(name) {
+            found.push(whole);
+        }
+    }
+    found
 }
 
 /// The value of the attribute `name` in a tag, as it is written there.
 fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
-    let between = |c: char| c.is_whitespace() || c == '/';
+    let is_gap = |c: char| c.is_whitespace() || c == '/';
     // The name of the tag comes first.
-    let mut rest = &tag[tag.find(between)?..];
+    let mut rest = &tag[tag.find(is_gap)?..];
     loop {
-        rest = rest.trim_start_matches(between);
-        let end = rest.find(|c: char| between(c) || c == '=' || c == '>')?;
-        let found = &rest[..end];
+        rest = rest.trim_start_matches(is_gap);
+        let end = rest.find(|c: char| is_gap(c) || c == '=' || c == '>')?;
+        let key = &rest[..end];
         rest = rest[end..].trim_start();
-        if found.is_empty() && !rest.starts_with('=') {
+        if key.is_empty() && !rest.starts_with('=') {
             // The end of the tag.
             return None;
         }
@@ -178,6 +196,7 @@ fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
             continue;
         };
         let after = after.trim_start();
+        // The value, and its length as it is written, with its quotes.
         let (value, len) = match after.chars().next()? {
             quote @ ('"' | '\'') => {
                 let end = after[1..].find(quote)?;
@@ -190,84 +209,99 @@ fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
                 (&after[..end], end)
             }
         };
-        if found.eq_ignore_ascii_case(name) {
+        if key.eq_ignore_ascii_case(name) {
             return Some(value);
         }
         rest = &after[len..];
     }
 }
 
-/// The tag that `html` starts with.
+/// The tag at the start of `html`, which begins with "<".
 ///
 /// Every byte is looked at a bounded number of times, whatever the input: a
 /// look ahead that finds no tag ends at the next "<", and one that runs to
 /// the end of the input takes the whole rest.
-fn tag(html: &str, markup: Markup) -> Option<Tag<'_>> {
+fn tag_at_start(html: &str, markup: Markup) -> Option<Tag<'_>> {
     if markup == Markup::Html && html[1..].starts_with(['!', '?']) {
-        // A comment, or a declaration. One that is never closed hides the rest, as in a browser.
-        let (end, close) = if html.starts_with("<!--") {
-            (html.find("-->"), 3)
-        } else {
-            (html.find('>'), 1)
-        };
-        return Some(Tag {
-            name: "",
-            closing: false,
-            len: end.map_or(html.len(), |end| end + close),
-        });
+        return Some(comment_at_start(html));
     }
     let closing = html[1..].starts_with('/');
-    let name_from = 1 + usize::from(closing);
+    let name_from = if closing { 2 } else { 1 };
     // A name may have several parts, as in `o:p` and `amp-img`.
     let name_len = html[name_from..]
         .find(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '-' | ':'))
         .unwrap_or(html.len() - name_from);
-    let name = &html[name_from..name_from + name_len];
+    let name_end = name_from + name_len;
+    let name = &html[name_from..name_end];
     // What ends in ":" begins an address, as in `<https://example.org>`.
     if !name.starts_with(|c: char| c.is_ascii_alphabetic()) || name.ends_with(':') {
         return None;
     }
-    let after = &html[name_from + name_len..];
-    let tag = |after_len| Tag {
+    let after = &html[name_end..];
+    let tail = match markup {
+        Markup::Html => html_tag_tail(after)?,
+        Markup::Text => text_tag_tail(name, after)?,
+    };
+    Some(Tag {
         name,
         closing,
-        len: name_from + name_len + after_len,
+        len: name_end + tail,
+    })
+}
+
+/// The comment, the declaration or the processing instruction at the start
+/// of `html`. One that is never closed hides the rest, as in a browser.
+fn comment_at_start(html: &str) -> Tag<'_> {
+    let (end, close) = if html.starts_with("<!--") {
+        (html.find("-->"), 3)
+    } else {
+        (html.find('>'), 1)
     };
-    match markup {
-        Markup::Html => {
-            if !after.is_empty()
-                && !after.starts_with(|c: char| c.is_whitespace() || c == '/' || c == '>')
-            {
-                return None;
-            }
-            // A ">" inside a quoted attribute value does not end the tag,
-            // and a quote opens a value only after "=". A tag that is never
-            // closed hides the rest, as in a browser.
-            let mut quote = None;
-            let mut last = ' ';
-            for (at, c) in after.char_indices() {
-                match (quote, c) {
-                    (None, '>') => return Some(tag(at + 1)),
-                    (None, '"' | '\'') if last == '=' => quote = Some(c),
-                    (Some(q), c) if c == q => quote = None,
-                    _ => {}
-                }
-                if !c.is_whitespace() {
-                    last = c;
-                }
-            }
-            Some(tag(after.len()))
+    Tag {
+        name: "",
+        closing: false,
+        len: end.map_or(html.len(), |end| end + close),
+    }
+}
+
+/// The length in bytes of an HTML tag after its name, with the ">" that
+/// ends it. Nothing when the name runs into another sign, as in `a<b, c`.
+fn html_tag_tail(after: &str) -> Option<usize> {
+    let ends_name = |c: char| c.is_whitespace() || c == '/' || c == '>';
+    if !after.is_empty() && !after.starts_with(ends_name) {
+        return None;
+    }
+    // A ">" inside a quoted attribute value does not end the tag, and a
+    // quote opens a value only after "=". A tag that is never closed hides
+    // the rest, as in a browser.
+    let mut quote = None;
+    let mut last = ' ';
+    for (at, c) in after.char_indices() {
+        match (quote, c) {
+            (None, '>') => return Some(at + 1),
+            (None, '"' | '\'') if last == '=' => quote = Some(c),
+            (Some(q), c) if c == q => quote = None,
+            _ => {}
         }
-        Markup::Text => {
-            // In text only a formatting tag that is closed counts.
-            if !FORMATTING.iter().any(|n| name.eq_ignore_ascii_case(n)) {
-                return None;
-            }
-            match after.find(['<', '>'])? {
-                end if after[end..].starts_with('>') => Some(tag(end + 1)),
-                _ => None,
-            }
+        if !c.is_whitespace() {
+            last = c;
         }
+    }
+    Some(after.len())
+}
+
+/// The length in bytes of a tag in text after its name, with its ">". In
+/// text only a formatting tag that is closed counts: the next ">" closes
+/// it, unless a "<" comes first.
+fn text_tag_tail(name: &str, after: &str) -> Option<usize> {
+    if !is_one_of(name, &FORMATTING) {
+        return None;
+    }
+    let end = after.find(['<', '>'])?;
+    if after[end..].starts_with('>') {
+        Some(end + 1)
+    } else {
+        None
     }
 }
 

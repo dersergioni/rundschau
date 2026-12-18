@@ -1,6 +1,7 @@
 //! The copies of the database: one a day and one before a change of its
 //! schema, the last few kept.
 
+use std::ffi::OsStr;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -19,6 +20,7 @@ const LOOK_EVERY: Duration = Duration::from_secs(10 * 60);
 
 /// The folder of the copies. A copy is a database file of its own, named by
 /// the time it was made at, in Unix seconds.
+#[derive(Clone)]
 pub struct Backups {
     database: PathBuf,
     dir: PathBuf,
@@ -37,16 +39,13 @@ impl Backups {
         let Ok(files) = fs::read_dir(&self.dir) else {
             return Vec::new();
         };
-        let mut times: Vec<i64> = files
-            .filter_map(|file| {
-                file.ok()?
-                    .file_name()
-                    .to_str()?
-                    .strip_suffix(".db")?
-                    .parse()
-                    .ok()
-            })
-            .collect();
+        let mut times = Vec::new();
+        for file in files {
+            let Ok(file) = file else { continue };
+            if let Some(time) = time_of(&file.file_name()) {
+                times.push(time);
+            }
+        }
         times.sort_unstable();
         times
     }
@@ -61,14 +60,17 @@ impl Backups {
     }
 
     /// Makes a copy when the last one is a day old.
-    pub async fn keep(self: &Arc<Self>, now: i64) -> Result<(), String> {
+    pub async fn copy_if_due(&self, now: i64) -> Result<(), String> {
         if self.last().is_some_and(|last| now - last < EVERY) {
             return Ok(());
         }
+        // The thread that copies needs paths of its own.
         let backups = self.clone();
-        tokio::task::spawn_blocking(move || backups.copy(now))
-            .await
-            .map_err(|e| e.to_string())?
+        match tokio::task::spawn_blocking(move || backups.copy(now)).await {
+            Ok(copied) => copied,
+            // The thread that copies has panicked.
+            Err(e) => Err(e.to_string()),
+        }
     }
 
     /// Makes a copy when the database has an older schema than the given
@@ -78,7 +80,7 @@ impl Backups {
         if !self.database.exists() {
             return Ok(None);
         }
-        let version = store::schema_of(&self.read()?).map_err(|e| e.to_string())?;
+        let version = store::schema_of(&self.open_read_only()?).map_err(|e| e.to_string())?;
         if version == 0 || version >= schema {
             return Ok(None);
         }
@@ -88,7 +90,7 @@ impl Backups {
 
     /// A connection that reads the database beside the store's, so that
     /// the store goes on while a copy is made.
-    fn read(&self) -> Result<Connection, String> {
+    fn open_read_only(&self) -> Result<Connection, String> {
         let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
         Connection::open_with_flags(&self.database, flags).map_err(|e| e.to_string())
     }
@@ -100,24 +102,34 @@ impl Backups {
         // Under another name until it is whole: who fetches the copies
         // takes no half of one.
         let part = self.dir.join("part");
+        // VACUUM INTO refuses a file that exists, and a copy that broke off
+        // leaves one.
         let _ = fs::remove_file(&part);
-        self.read()?
+        self.open_read_only()?
             .execute("VACUUM INTO ?1", [part.to_string_lossy()])
             .map_err(|e| e.to_string())?;
         fs::rename(&part, self.file(now)).map_err(|e| e.to_string())?;
 
         let times = self.times();
-        for old in &times[..times.len().saturating_sub(KEPT)] {
+        let beyond_kept = &times[..times.len().saturating_sub(KEPT)];
+        for old in beyond_kept {
             let _ = fs::remove_file(self.file(*old));
         }
         Ok(())
     }
 }
 
+/// The time of a copy, from the name of its file, such as "1800000000.db".
+/// Another file has none.
+fn time_of(name: &OsStr) -> Option<i64> {
+    let time = name.to_str()?.strip_suffix(".db")?;
+    time.parse().ok()
+}
+
 /// Runs until the server stops: keeps the copies.
 pub async fn run(app: Arc<App>) {
     loop {
-        if let Err(e) = app.backups.keep(now()).await {
+        if let Err(e) = app.backups.copy_if_due(now()).await {
             eprintln!("backup: {e}");
         }
         tokio::time::sleep(LOOK_EVERY).await;
@@ -144,14 +156,14 @@ mod tests {
     async fn a_copy_a_day_is_made_and_the_last_ones_are_kept() {
         let dir = folder("backups");
         let database = dir.join("rundschau.db");
-        let backups = Arc::new(Backups::new(&database, dir.join("copies")));
-        // The store holds the file open, as in a running server.
+        let backups = Backups::new(&database, dir.join("copies"));
+        // The store keeps the file open, as in a running server.
         let mut store = Store::open(database.to_str().unwrap()).unwrap();
         store.add_folder(1, "Photo").unwrap();
         assert_eq!(backups.last(), None);
 
-        backups.keep(NOW).await.unwrap();
-        backups.keep(NOW + EVERY - 1).await.unwrap();
+        backups.copy_if_due(NOW).await.unwrap();
+        backups.copy_if_due(NOW + EVERY - 1).await.unwrap();
         assert_eq!(backups.times(), [NOW]);
 
         // A copy opens as a database and holds what the store held.
@@ -166,7 +178,7 @@ mod tests {
         drop(copy);
 
         for day in 1..=KEPT as i64 {
-            backups.keep(NOW + day * EVERY).await.unwrap();
+            backups.copy_if_due(NOW + day * EVERY).await.unwrap();
         }
         let times = backups.times();
         assert_eq!(times.len(), KEPT);
@@ -189,7 +201,7 @@ mod tests {
         let copy = backups.before_update(SCHEMA + 1, NOW).unwrap().unwrap();
         let version: u32 = Connection::open(&copy)
             .unwrap()
-            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
         assert_eq!(version, SCHEMA);
         assert_eq!(backups.times(), [NOW]);

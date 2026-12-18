@@ -132,8 +132,9 @@ CREATE VIRTUAL TABLE headline_index USING fts5 (words, tokenize = 'unicode61 rem
 -- The entries in the timeline of a reader. The others are kept for the
 -- search only. time is the time of the entry, the place among the unseen
 -- ones. seen is the place in the reader's order of seeing, NULL while
--- unseen. hidden is 1 for an entry that the views leave out: a Short of
--- YouTube while the reader hides the Shorts.
+-- unseen. hidden is 0 for an entry that the views show, 1 for a Short of
+-- YouTube while the reader hides the Shorts, and 2 for a copy: an article
+-- that another source of the reader brought before.
 CREATE TABLE timeline (
     reader_id INTEGER NOT NULL REFERENCES reader (id),
     entry_id  INTEGER NOT NULL REFERENCES entry (id),

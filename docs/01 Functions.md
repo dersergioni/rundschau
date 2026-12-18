@@ -67,7 +67,7 @@ It is not a public service: nobody signs up, and every choice here serves the on
 - Every source is in exactly one folder. A source added without a folder goes into the default folder, which always exists. When a folder is removed, its sources move to the default folder.
 - The button "Edit" beside the folders in the side panel lets the reader create, rename and remove them and put them in an order of the reader's own. A new folder comes last. A folder is removed only after the reader has confirmed it. The changing ends with "Done", or when the reader goes to another view.
 - A source can carry any number of tags, names that cross the folders. The picked source shows every tag of the reader as a switch, and a field gives it a new one. A tag is there while a source carries it.
-- The list of sources shows for each the date of its last entry and, when fetching has failed for more than a day, the error. It also shows when the last round of fetching and the last backup succeeded.
+- The list of sources shows for each the date of its last entry and, when fetching has failed for more than a day, the error. It also shows when one of the reader's feeds was last fetched and when the last backup succeeded.
 - A removed source is no longer fetched. Its seen entries stay above the reading position, and its unseen entries are kept for the search only. A source that is added again takes up its old entries, and the unseen ones return to the timeline as for a new source.
 
 | Site type                      | State                                                  |

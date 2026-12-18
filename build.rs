@@ -1,6 +1,6 @@
 //! Compiles the TypeScript of the page and lists the files of the page for
-//! `src/api.rs`, which builds them into the server. Names the version and the
-//! commit of the program for the page and for the server.
+//! `src/api/page.rs`, which builds them into the server. Names the version and
+//! the commit of the program for the page and for the server.
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -9,6 +9,7 @@ use std::process::Command;
 use std::{env, fs};
 
 fn main() {
+    // The files of the page. `commit` adds those that git tracks.
     println!("cargo:rerun-if-changed=web/src");
     println!("cargo:rerun-if-changed=web/static");
     println!("cargo:rerun-if-changed=web/tsconfig.json");
@@ -30,6 +31,9 @@ fn main() {
 
     let mut files = Vec::new();
     collect(&scripts, &scripts, &mut files);
+    // `include_bytes!` takes a path relative to the file that holds it, so
+    // the listing below names each file by its absolute path. The paths
+    // under OUT_DIR are absolute already.
     let fixed = fs::canonicalize("web/static").unwrap();
     collect(&fixed, &fixed, &mut files);
     files.sort();
@@ -54,7 +58,8 @@ fn main() {
     let mut version = DefaultHasher::new();
     let mut list = String::new();
     for (served_at, file) in &files {
-        (served_at, fs::read(file).unwrap()).hash(&mut version);
+        served_at.hash(&mut version);
+        fs::read(file).unwrap().hash(&mut version);
         list += &format!("    ({served_at:?}, include_bytes!({file:?})),\n");
     }
     let listing = format!(
@@ -100,17 +105,12 @@ struct Commit {
 /// commit and every change of a tracked file run this script again, so the
 /// build names what it is built from.
 fn commit() -> Option<Commit> {
-    let git = |args: &[&str]| {
-        let out = Command::new("git").args(args).output().ok()?;
-        let text = String::from_utf8(out.stdout).ok()?;
-        out.status.success().then(|| text.trim().to_string())
-    };
     let hash = git(&["rev-parse", "HEAD"])?;
-    for path in git(&["ls-files", "-z"])?
-        .split('\0')
-        .filter(|p| !p.is_empty())
-    {
-        println!("cargo:rerun-if-changed={path}");
+    let tracked = git(&["ls-files", "-z"])?;
+    for path in tracked.split('\0') {
+        if !path.is_empty() {
+            println!("cargo:rerun-if-changed={path}");
+        }
     }
     for name in ["HEAD", "index", "logs/HEAD"] {
         let path = git(&["rev-parse", "--git-path", name])?;
@@ -121,6 +121,17 @@ fn commit() -> Option<Commit> {
         hash,
         changed: !changes.is_empty(),
     })
+}
+
+/// What git prints for the arguments, without the spaces around it, or
+/// nothing when git is missing or fails.
+fn git(args: &[&str]) -> Option<String> {
+    let out = Command::new("git").args(args).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8(out.stdout).ok()?;
+    Some(text.trim().to_string())
 }
 
 /// Adds the files under `dir`, each with the path that the server gives it.
