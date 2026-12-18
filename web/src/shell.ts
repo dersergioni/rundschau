@@ -94,6 +94,15 @@ export function startShell(): void {
   // The menu of a narrow screen and the open panel of a wide one are not the same.
   wide.addEventListener("change", () => open(false));
   const head = side.querySelector(".top")!;
+  const edge = () => (wide.matches ? bar : head).getBoundingClientRect().bottom;
+  const bottom = () => (wide.matches ? window.innerHeight : bar.getBoundingClientRect().top);
+  // Firefox leaves where it is a control that the bar half covers when the keyboard brings the focus to it.
+  main.addEventListener("focusin", ({ target }) => {
+    const el = target as Element;
+    const box = el.getBoundingClientRect();
+    if (el.matches(":focus-visible") && (box.top < edge() || box.bottom > bottom()))
+      el.scrollIntoView({ block: "nearest" });
+  });
   startPanel(part("panel-button") as HTMLButtonElement);
   const looks = startLooks(part("looks"), () => (timeline ?? found)?.relook());
   // The words that the reader types stand in the address, so that a search is come back to.
@@ -189,8 +198,6 @@ export function startShell(): void {
     looks.show(shown);
     search.show(shown && shown.sought);
 
-    const edge = () => (wide.matches ? bar : head).getBoundingClientRect().bottom;
-    const bottom = () => (wide.matches ? window.innerHeight : bar.getBoundingClientRect().top);
     const theirs = () => told.then(() => sources);
     const frame: Frame = {
       main,

@@ -14,8 +14,8 @@ const OLDER_WITHIN = 1500;
 const MORE_WITHIN = 2500;
 /** At the end of the timeline the server is asked for news at most this often, in ms. */
 const ASK_AGAIN_AFTER = 30_000;
-/** The page opens with this many seen entries above the reading position. */
-const SEEN_ABOVE = 2;
+/** How far down the reading area the line stands when the page opens: the end of the last seen entries above it, and what waits filling the rest. */
+const LINE_AT = 1 / 6;
 /** How long the line runs across the end of the timeline when it marks the last entries, in ms. */
 const RUN = 1600;
 /** The line: it draws itself across, stays a moment and fades. */
@@ -143,9 +143,11 @@ export function showTimeline({ folder, tag, source }: Scope, frame: Frame): Time
     align();
     tellEnd();
 
-    // With less than a screen of unseen entries the page stops at its end, short of this.
-    const first = rows[Math.max(timeline.unseenFrom - SEEN_ABOVE, 0)] ?? end;
-    window.scrollBy(0, first.getBoundingClientRect().top - frame.edge());
+    // Without seen entries the first card stands at the top edge. With less than a screen of unseen entries the page stops at its end, short of this.
+    const top = frame.edge();
+    const [place, at] =
+      timeline.unseenFrom > 0 ? [mark, top + Math.round((frame.bottom() - top) * LINE_AT)] : [rows[0] ?? end, top];
+    window.scrollBy(0, place.getBoundingClientRect().top - at);
     marked = false;
     hold();
     if (held) rest = { ...held };

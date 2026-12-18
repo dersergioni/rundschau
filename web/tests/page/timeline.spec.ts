@@ -15,6 +15,13 @@ async function belowBar(page: Page, headline: string): Promise<number> {
   return top - (bar.y + bar.height);
 }
 
+/** How far down the reading area under the bar the line stands, as a share of it. */
+const lineAt = (page: Page) =>
+  page.evaluate(() => {
+    const top = document.getElementById("bar")!.getBoundingClientRect().bottom;
+    return (document.querySelector(".mark")!.getBoundingClientRect().top - top) / (innerHeight - top);
+  });
+
 /**
  * Turns the wheel with the pointer over the cards, as a reader does, until
  * `distance` is gone. The wheel does not wait for the scrolling, which some
@@ -38,9 +45,10 @@ test("the timeline opens where the reader stopped", async ({ page, reader }) => 
   await expect(page.locator(".card.seen")).toHaveCount(30);
   await expect(page.locator(".card:not(.seen)")).toHaveCount(60);
 
-  // The last two seen entries are in sight above the border, and the line marks it.
-  expect(Math.abs(await belowBar(page, "News 29"))).toBeLessThan(2);
+  // The line marks the border a sixth of the way down, under the end of the last seen entries.
+  expect(await lineAt(page)).toBeCloseTo(1 / 6, 2);
   await expect(page.locator(".mark + .card .headline")).toHaveText("News 31");
+  await expect(card(page, "News 30")).toBeInViewport({ ratio: 0.1 });
   await expect(card(page, "News 31")).toBeInViewport();
 });
 
@@ -55,7 +63,8 @@ test("a card that scrolls past the top edge is seen, here and on the server", as
   await expect.poll(async () => (await reader.unseen())[0]).toBe("News 41");
 
   await page.reload();
-  expect(Math.abs(await belowBar(page, "News 39"))).toBeLessThan(2);
+  await expect(page.locator(".mark + .card .headline")).toHaveText("News 41");
+  expect(await lineAt(page)).toBeCloseTo(1 / 6, 2);
 });
 
 test("the card at the top edge stays there when the side panel goes and comes", async ({ page, reader }) => {

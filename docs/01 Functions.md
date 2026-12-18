@@ -13,7 +13,7 @@ It is not a public service: nobody signs up, and every choice here serves the on
 - The page is laid out for a Mac, an iPad and an iPhone, the last two both upright and on their side.
 - The side panel has four groups: the common timeline, the folders, the tags and the other pages. On a wide screen one button narrows the panel to a column of signs and widens it again. The narrow panel has the common timeline with its number, the bookmarks, the sources, the account and the theme, and a sign that lays the whole panel over the page until the reader chooses a view, presses Escape or presses beside it. The head of the page stays as it is, and so do the cards where the screen has room for them in its middle beside the panel. The choice is kept. On a narrow screen the head of the page holds only the name of the product and that of the view, and the switches and buttons of the view lie at the lower edge, under the thumb. A button at the left end there opens the panel over the page.
 - The side panel ends with a small line: the version and the commit that the server is built from, linked to that commit on GitHub.
-- Each kind of thing has a form of its own. A field is a plain filled place, a line parts the rows of a list, and the name of a folder over its sources is large. A button is its word, and a dot parts two buttons on one line. The button that finishes a step is filled, and the one that removes is red.
+- Each kind of thing has a form of its own. A field is a plain filled place, a line parts the rows of a list, and the name of a folder over its sources is large. A button is its word, and in the bar a dot parts two buttons. The button that finishes a step is filled, and the one that removes is red.
 - The look is of one family with Haus of Chords, the chord reference of the same author: its typeface, its colours and its strict grid.
 
 ## Reading
@@ -31,10 +31,10 @@ It is not a public service: nobody signs up, and every choice here serves the on
 - An entry becomes seen when its card scrolls past the top edge of the screen. When the end of the timeline is on the screen, every entry on the screen is seen, and a line in the colour of the reading position runs across the end and fades. It runs again each time the reader pulls on past the end. Opening the article does not mark it.
 - Seen marks are shared by all devices and all views: an entry seen in the timeline of a folder is seen in the common timeline too.
 - Seen entries stay above the reading position, dimmed, in the order in which they were seen. Scrolling up rewinds through them.
-- A line marks the place where the reader stopped the last time, and the timeline opens with the last seen entries above it.
+- A line marks the place where the reader stopped the last time. The timeline opens with it a sixth of the way down the screen, under the end of the last seen entries, so that what waits fills the rest.
 - Scrolling up changes no mark. After scrolling back the reader can press "read from here", which returns to unseen every entry below the top edge of the screen.
 - A "skip to newest" button, shown while the view has unseen entries, marks the whole backlog of the view as seen. The skipped entries stay above the reading position like any seen entry. The press can be undone until the next entry is seen. Above the reading position "read from here" takes the place of the undo button.
-- A timeline without entries says so and links to the page of the sources.
+- A timeline without entries says so, and, unless it is that of one source, links to the page of the sources.
 
 ## Cards
 
