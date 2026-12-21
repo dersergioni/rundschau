@@ -7,13 +7,13 @@ It is not a public service: nobody signs up, and every choice here serves the on
 ## Look
 
 - The page carries the name rundschau and its logo. The logo is a circle, for rund, parted by a horizon, for Schau. The horizon is the line of the reading position: grey above it for what is seen, black below it for what waits.
-- The product has one colour, a green. It marks the reading position, in the logo and in a timeline, and a tint of it lies under a bookmarked entry.
+- The product has one colour of its own, a green. It marks the reading position, in the logo and in a timeline, and a tint of it lies under a bookmarked entry.
 - The interface is in English.
 - The page is light or dark with the setting of the device, until the reader chooses one of the two on the page.
 - The page is laid out for a Mac, an iPad and an iPhone, the last two both upright and on their side.
 - The side panel has four groups: the common timeline, the folders, the tags and the other pages. On a wide screen one button narrows the panel to a column of signs and widens it again. The narrow panel has the common timeline with its number, the bookmarks, the sources, the account and the theme, and a sign that lays the whole panel over the page until the reader chooses a view, presses Escape or presses beside it. The head of the page stays as it is, and so do the cards where the screen has room for them in its middle beside the panel. The choice is kept. On a narrow screen the head of the page holds only the name of the product and that of the view, and the switches and buttons of the view lie at the lower edge, under the thumb. A button at the left end there opens the panel over the page.
 - The side panel ends with a small line: the version and the commit that the server is built from, linked to that commit on GitHub.
-- Each kind of thing has a form of its own. A field is a plain filled place, a line parts the rows of a list, and the name of a folder over its sources is large. A button is its word, and in the bar a dot parts two buttons. The button that finishes a step is filled, and the one that removes is red.
+- Each kind of thing has a form of its own. A field is a plain filled place, a line parts the rows of a list, and the name of a folder over its sources is large. A button is its word, in a blue-green that sets it apart from the text and from the names that lead to other pages, and in the bar a dot parts two buttons. A button with a sign in place of a word has the colour of the text. The button that finishes a step is filled, and the one that removes is red.
 - The look is of one family with Haus of Chords, the chord reference of the same author: its typeface, its colours and its strict grid.
 
 ## Reading

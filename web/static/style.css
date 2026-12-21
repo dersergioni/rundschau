@@ -20,7 +20,8 @@
   --line: light-dark(#a8acb1, #50555b);
   /* The ground of a field and of the place of a picture. */
   --fill: color-mix(in srgb, var(--line) 30%, transparent);
-  --focus: light-dark(#044f67, #6aa9c4);
+  /* The colour of what acts on a press: the word of a button, and the frame of the focus. */
+  --action: light-dark(#044f67, #6aa9c4);
   /* The one colour of the product. It marks the place where the reading stopped, and its tint what the reader has bookmarked. */
   --place: light-dark(#739b6a, #88b17e);
   --warn: light-dark(#b3261e, #f2867e);
@@ -75,7 +76,7 @@ body {
 }
 
 :focus-visible {
-  outline: 3px solid var(--focus);
+  outline: 3px solid var(--action);
   outline-offset: 2px;
 }
 
@@ -90,11 +91,16 @@ select {
   border-radius: 0;
 }
 
-/* A button is its word, and begins where the text beside it begins. */
+/*
+ * A button is its word, and begins where the text beside it begins. The
+ * colour of action sets it apart from the text and from the names that lead
+ * to other pages.
+ */
 button {
   padding: 0;
   font-size: 14px;
   font-weight: 700;
+  color: var(--action);
   white-space: nowrap;
   border-radius: 8px;
   cursor: pointer;
@@ -122,12 +128,13 @@ button:disabled {
   background-color: var(--muted);
 }
 
-/* A button with a sign in place of a word. */
+/* A button with a sign in place of a word. The sign says that it is a button, and has the colour of the text. */
 .icon {
   display: grid;
   place-items: center;
   width: 36px;
   padding: 0;
+  color: var(--ink);
 }
 
 .icon svg {
@@ -169,7 +176,7 @@ select:focus-visible {
 }
 
 [type="checkbox"]:focus-visible {
-  outline: 3px solid var(--focus);
+  outline: 3px solid var(--action);
   box-shadow: none;
 }
 
@@ -396,11 +403,13 @@ select {
   min-width: 0;
 }
 
+/* The name of a folder to pick for a change is a name, in the colour of the text. */
 .pick {
   min-height: 0;
   padding: 4px 10px;
   font-size: inherit;
   font-weight: 400;
+  color: var(--ink);
   text-align: left;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -710,7 +719,6 @@ select {
   margin-left: calc(var(--apart) - 8px);
   font-size: 12px;
   font-weight: 400;
-  color: var(--muted);
 }
 
 /* A phone has no title in the bar: its signs follow the button of the menu, on the lowest line of the bar. */
@@ -1510,7 +1518,6 @@ select {
 .named button {
   min-height: 22px;
   font-weight: 400;
-  color: var(--muted);
 }
 
 .item .title {
@@ -1613,7 +1620,7 @@ select {
 .exchange a {
   font-size: 14px;
   font-weight: 700;
-  color: inherit;
+  color: var(--action);
   text-decoration: none;
 }
 
