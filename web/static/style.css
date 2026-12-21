@@ -1174,6 +1174,37 @@ select {
   opacity: 0.25;
 }
 
+/*
+ * The word beside the fainter look of an entry whose article the reader has
+ * opened. A row has it before its headline. A tile has it in the corner of
+ * its picture, above the faded picture, which the browser would otherwise
+ * draw over it, and a press goes through it to the picture.
+ */
+.watched {
+  float: left;
+  margin: 1px 8px 0 0;
+  padding: 0 6px;
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--muted);
+  background: var(--fill);
+  border-radius: 4px;
+}
+
+.pictures .watched {
+  position: absolute;
+  z-index: 1;
+  margin: 8px;
+  background: var(--bg);
+  pointer-events: none;
+}
+
+/* A description in the place of the picture makes room for the word. */
+.card.opened .about {
+  padding-top: 36px;
+  -webkit-line-clamp: 5;
+}
+
 /* The description of an entry without a picture, in the place of the picture. */
 .about {
   display: -webkit-box;

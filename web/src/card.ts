@@ -50,13 +50,16 @@ function media(card: Card): HTMLElement {
  * An entry in a list: its headline as a link to the article, its source as a
  * link to the timeline of that source, its time, a link to its discussion
  * when it has one, and its bookmark. Once the reader has opened its article
- * it is fainter. In the look "compact" it is a row. In
- * the look "pictures" it is a tile, with its picture or its description
- * above the headline. `tag` is the one that narrows the list.
+ * it is fainter and says "watched" in its upper left corner. In the look
+ * "compact" it is a row. In the look "pictures" it is a tile, with its picture
+ * or its description above the headline. `tag` is the one that narrows the list.
  */
 export function cardRow(card: Card, look: Look = "compact", tag: string | null = null): HTMLLIElement {
   const tile = look === "pictures";
   const row = element("li", tile ? "card pictures" : "card");
+  // The text of a row stands in a column of its own beside the bookmark. A tile holds it itself.
+  const text = tile ? row : element("div");
+  const watched = element("span", "watched", "watched");
   const headline = element(card.link ? "a" : "span", "headline", card.headline);
   if (headline instanceof HTMLAnchorElement) outside(headline, card.link!);
   const time = element("time", "", when(card.time));
@@ -70,7 +73,11 @@ export function cardRow(card: Card, look: Look = "compact", tag: string | null =
     outside(discussion, card.discussion);
     meta.append(" · ", discussion);
   }
-  const showOpened = () => row.classList.toggle("opened", card.opened);
+  const showOpened = () => {
+    row.classList.toggle("opened", card.opened);
+    if (card.opened) text.prepend(watched);
+    else watched.remove();
+  };
   // The headline and the picture open the article, with a click or the middle button.
   const opening = (event: MouseEvent) => {
     if (card.opened || event.button > 1 || !(event.target as Element).closest("a.headline, .media a")) return;
@@ -83,7 +90,6 @@ export function cardRow(card: Card, look: Look = "compact", tag: string | null =
   };
   row.addEventListener("click", opening);
   row.addEventListener("auxclick", opening);
-  showOpened();
 
   const bookmark = element("button", "icon bookmark");
   bookmark.type = "button";
@@ -115,10 +121,10 @@ export function cardRow(card: Card, look: Look = "compact", tag: string | null =
     base.append(meta, bookmark);
     row.append(media(card), headline, base);
   } else {
-    const text = element("div");
     text.append(headline, meta);
     row.append(text, bookmark);
   }
+  showOpened();
   return row;
 }
 

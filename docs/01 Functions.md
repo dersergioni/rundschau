@@ -44,7 +44,7 @@ It is not a public service: nobody signs up, and every choice here serves the on
 - The server downloads a picture when a page first shows it, makes it small and keeps it. It asks the page of an article for its picture at that moment too, once. The sites hear from the server and never from the reader's device.
 - An entry from a discussion site such as Lobsters or Hacker News is one card with two links, to the article and to the discussion. What such a feed puts in the place of a description is about the discussion and is not shown.
 - An entry can be bookmarked on its card, and the bookmarks make a list of their own, the last bookmarked first. In a timeline a bookmarked entry stands out as a whole. A bookmark stays when its source is removed.
-- An entry whose article the reader opens from its card, with a click on the headline or the picture, also with the middle button, is fainter than a seen one, on every device. The mark stays. An article opened from the menu of the browser, as by a long press on a phone, leaves none.
+- An entry whose article the reader opens from its card, with a click on the headline or the picture, also with the middle button, is fainter than a seen one and says "watched" in the upper left corner of its card, on every device. The mark stays. An article opened from the menu of the browser, as by a long press on a phone, leaves none.
 
 ## Search
 
