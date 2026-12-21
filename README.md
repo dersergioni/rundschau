@@ -18,7 +18,7 @@ What it is meant to do is in `docs/01 Functions.md`, and how it is built in `doc
 
 ## Download
 
-Each version on the [Releases page](https://github.com/dersergioni/rundschau/releases) has the server for Linux on x86-64, built on Ubuntu 24.04: one file with the page inside, which runs after `chmod +x`. It needs glibc 2.38 or later, as in Ubuntu 24.04 or Debian 13. On older systems, and on macOS and other Unix systems, the server is built from the code. A version with `-beta` in its name is for trial.
+Each version on the [Releases page](https://github.com/dersergioni/rundschau/releases) has the server for Linux on x86-64, built on Ubuntu 24.04: one file with the page inside, which runs after `chmod +x`. It needs glibc 2.38 or later, as in Ubuntu 24.04 or Debian 13. On older systems, and on macOS and other Unix systems, the server is built from the code. The second number of a version grows when the reader gets a new function, and the third with fixes and small changes of the look. A version with `-beta` in its name is for trial.
 
 ## Build and run
 
