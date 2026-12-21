@@ -1129,11 +1129,16 @@ select {
   column-gap: 16px;
 }
 
+/*
+ * A tile has more room above its picture than below its source and bookmark,
+ * so that the source ends its own tile and does not seem to begin the next
+ * one. Below the source, the button of the bookmark has room of its own.
+ */
 .card.pictures {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 14px 0;
+  padding: 24px 0 10px;
   border: 0;
   container-type: inline-size;
 }
@@ -1219,7 +1224,7 @@ select {
 }
 
 .cards:not(.bookmarks) > .pictures.bookmarked::before {
-  inset: 6px -8px;
+  inset: 12px -8px 6px;
   border-radius: 14px;
 }
 
