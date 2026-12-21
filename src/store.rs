@@ -21,7 +21,7 @@ pub use feeds::{DueFeed, Picture, Validators};
 pub use folders::Folder;
 pub use readers::{Account, Invited, SESSION_LASTS, Session, name_key};
 pub use sources::{Added, PanelSource, Source};
-pub use timeline::{Card, UnseenCounts, View};
+pub use timeline::{Bookmark, Card, UnseenCounts, View};
 
 const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/001_schema.sql"),

@@ -25,6 +25,9 @@ export type Card = {
   discussion: string | null;
 };
 
+/** A bookmark that was taken away, with its time in Unix seconds, to be put back. */
+export type Bookmark = { id: number; at: number };
+
 export type Folder = { id: number; name: string; is_default: boolean };
 
 /** What the side panel leads to. The sources and the tags are in the order of their names. */
@@ -226,4 +229,4 @@ export const post = <T = void>(path: string, body?: unknown, within?: number) =>
   call<T>("POST", path, body, undefined, within);
 export const patch = (path: string, body: unknown) => call<void>("PATCH", path, body);
 export const put = (path: string, body?: unknown) => call<void>("PUT", path, body);
-export const remove = (path: string) => call<void>("DELETE", path);
+export const remove = <T = void>(path: string) => call<T>("DELETE", path);

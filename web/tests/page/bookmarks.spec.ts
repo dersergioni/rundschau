@@ -79,6 +79,44 @@ test("an entry whose article the reader has opened is fainter on its cards", asy
   await expect(card("News 2")).toHaveClass(/\bopened\b/);
 });
 
+test("the bookmarks of the watched entries go with one press and come back on Undo", async ({ page, reader }) => {
+  reader.entries(reader.source("News"), 4);
+  await page.context().route("https://example.org/**", (route) => route.fulfill({ body: "" }));
+  await page.goto(reader.url);
+  for (const headline of ["News 1", "News 2", "News 3"]) await bookmark(page, headline).click();
+  await page.getByRole("link", { name: "Bookmarks" }).click();
+  const headlines = page.locator(".card .headline");
+  await expect(headlines).toHaveText(["News 3", "News 2", "News 1"]);
+  const clear = page.getByRole("button", { name: "Remove watched" });
+  const undo = page.getByRole("button", { name: "Undo" });
+  await expect(clear).toBeHidden();
+
+  for (const headline of ["News 3", "News 1"]) {
+    const opened = page.waitForResponse((r) => r.url().endsWith("/opened") && r.ok());
+    const popup = page.waitForEvent("popup");
+    await page.locator(".card").filter({ hasText: headline }).locator(".headline").click();
+    await (await popup).close();
+    await opened;
+  }
+  await clear.press("Enter");
+  await expect(headlines).toHaveText(["News 2"]);
+  await expect(undo).toBeFocused();
+  await undo.press("Enter");
+  await expect(headlines).toHaveText(["News 3", "News 2", "News 1"]);
+  await expect(clear).toBeFocused();
+  await expect(undo).toBeHidden();
+
+  // The server has them back in their places, and takes them away again.
+  await page.reload();
+  await expect(headlines).toHaveText(["News 3", "News 2", "News 1"]);
+  await clear.click();
+  await expect(headlines).toHaveText(["News 2"]);
+  await page.reload();
+  await expect(headlines).toHaveText(["News 2"]);
+  await expect(clear).toBeHidden();
+  await expect(undo).toBeHidden();
+});
+
 test("an entry whose bookmark is on its way stands in the list already", async ({ page, reader }) => {
   reader.entries(reader.source("News"), 2);
   await page.goto(reader.url);

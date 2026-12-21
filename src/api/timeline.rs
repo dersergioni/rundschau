@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Done, Error, Reply, Shared, bad};
 use crate::picture::Missing;
-use crate::store::{Card, Picture, Session, UnseenCounts, View};
+use crate::store::{Bookmark, Card, Picture, Session, UnseenCounts, View};
 use crate::{now, words};
 
 /// The view that a page shows. A GET names it in its query string beside
@@ -383,6 +383,27 @@ pub async fn unbookmark(State(app): Shared, me: Session, Path(id): Path<i64>) ->
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Takes away the bookmarks of the entries whose articles the reader has
+/// opened, and gives them, for the page to put back on "Undo".
+pub async fn unbookmark_opened(State(app): Shared, me: Session) -> Reply<Vec<Bookmark>> {
+    let taken = app
+        .store
+        .run(move |store| store.unbookmark_opened(me.reader))
+        .await?;
+    Ok(Json(taken))
+}
+
+pub async fn put_back_bookmarks(
+    State(app): Shared,
+    me: Session,
+    Json(bookmarks): Json<Vec<Bookmark>>,
+) -> Done {
+    app.store
+        .run(move |store| store.put_back_bookmarks(me.reader, &bookmarks))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -455,6 +476,30 @@ mod tests {
         assert_eq!(listed().await[0]["bookmarked"], true);
         assert_eq!(mark(Method::DELETE, 1).await.status, 204);
         assert_eq!(listed().await, json!([]));
+    }
+
+    #[tokio::test]
+    async fn the_bookmarks_of_opened_entries_go_at_once_and_come_back() {
+        let api = server().await;
+        let site = site_with_feed().await;
+        let new = json!({ "feed_url": format!("{site}/feed") });
+        call(Method::POST, format!("{api}/api/sources"), new).await;
+        let entry = |end: &str| format!("{api}/api/entries/1/{end}");
+        call(Method::PUT, entry("bookmark"), Value::Null).await;
+        call(Method::PUT, entry("opened"), Value::Null).await;
+        let bookmarks = format!("{api}/api/bookmarks");
+
+        let taken = call(Method::DELETE, format!("{bookmarks}/opened"), Value::Null).await;
+        assert_eq!(taken.status, 200);
+        assert_eq!(taken.json[0]["id"], 1);
+        assert_eq!(
+            call(Method::GET, bookmarks.clone(), Value::Null).await.json,
+            json!([])
+        );
+        let put_back = call(Method::POST, bookmarks.clone(), taken.json).await;
+        assert_eq!(put_back.status, 204);
+        let listed = call(Method::GET, bookmarks, Value::Null).await.json;
+        assert_eq!(listed[0]["headline"], "One");
     }
 
     #[tokio::test]

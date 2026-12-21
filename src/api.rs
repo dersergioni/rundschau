@@ -37,7 +37,11 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/entries/{id}/opened", put(timeline::mark_opened))
         .route("/api/entries/{id}/picture", get(timeline::picture))
         .route("/api/search", get(timeline::search))
-        .route("/api/bookmarks", get(timeline::bookmarks))
+        .route(
+            "/api/bookmarks",
+            get(timeline::bookmarks).post(timeline::put_back_bookmarks),
+        )
+        .route("/api/bookmarks/opened", delete(timeline::unbookmark_opened))
         .route(
             "/api/entries/{id}/bookmark",
             put(timeline::bookmark).delete(timeline::unbookmark),

@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use rusqlite::{Connection, OptionalExtension, Transaction, named_params, params};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::sources::tags_by_source;
 use super::{Error, Result, Store, count_change};
@@ -50,6 +50,13 @@ pub struct Card {
     pub picture: bool,
     /// Where the entry is discussed, when that is elsewhere than on the page of the article.
     pub discussion: Option<String>,
+}
+
+/// A bookmark of the reader: the entry and the time it was bookmarked.
+#[derive(Debug, Deserialize, PartialEq, Serialize)]
+pub struct Bookmark {
+    pub id: i64,
+    pub at: i64,
 }
 
 /// How many unseen entries wait behind the links of the side panel, and in
@@ -514,11 +521,17 @@ impl Store {
 
     /// Bookmarks an entry. A bookmark that is there keeps its time.
     pub fn bookmark(&mut self, reader: i64, id: i64, now: i64) -> Result<()> {
-        check_entry(&self.conn, reader, id)?;
-        self.conn.execute(
-            "INSERT OR IGNORE INTO bookmark (reader_id, entry_id, at) VALUES (?1, ?2, ?3)",
-            [reader, id, now],
-        )?;
+        add_bookmark(&self.conn, reader, &Bookmark { id, at: now })
+    }
+
+    /// Puts back the bookmarks that were taken away, each with its time,
+    /// all of them or none.
+    pub fn put_back_bookmarks(&mut self, reader: i64, bookmarks: &[Bookmark]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        for bookmark in bookmarks {
+            add_bookmark(&tx, reader, bookmark)?;
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -530,6 +543,23 @@ impl Store {
             [reader, id],
         )?;
         Ok(())
+    }
+
+    /// Takes away the bookmarks of the entries whose articles the reader has
+    /// opened, and gives them, so that they can be put back.
+    pub fn unbookmark_opened(&mut self, reader: i64) -> Result<Vec<Bookmark>> {
+        let mut taken = self.conn.prepare(
+            "DELETE FROM bookmark
+             WHERE reader_id = ?1 AND entry_id IN (SELECT entry_id FROM opened WHERE reader_id = ?1)
+             RETURNING entry_id, at",
+        )?;
+        let taken = taken.query_map([reader], |row| {
+            Ok(Bookmark {
+                id: row.get(0)?,
+                at: row.get(1)?,
+            })
+        })?;
+        Ok(taken.collect::<rusqlite::Result<_>>()?)
     }
 
     /// The bookmarked entries, the last bookmarked first. An entry stays
@@ -619,6 +649,16 @@ fn check_entry(conn: &Connection, reader: i64, id: i64) -> Result<()> {
         |row| row.get(0),
     )?;
     if exists { Ok(()) } else { Err(Error::NotFound) }
+}
+
+/// Adds the bookmark unless the entry has one already, which keeps its time.
+fn add_bookmark(conn: &Connection, reader: i64, bookmark: &Bookmark) -> Result<()> {
+    check_entry(conn, reader, bookmark.id)?;
+    conn.execute(
+        "INSERT OR IGNORE INTO bookmark (reader_id, entry_id, at) VALUES (?1, ?2, ?3)",
+        [reader, bookmark.id, bookmark.at],
+    )?;
+    Ok(())
 }
 
 /// Brings a new entry of the feed into the timeline of every reader who has
@@ -1130,6 +1170,32 @@ mod tests {
             opened(&s.search(ME, ALL, "a2", true, None).unwrap().0),
             [true]
         );
+    }
+
+    #[test]
+    fn the_bookmarks_of_opened_entries_go_at_once_and_come_back_to_their_places() {
+        let mut s = store();
+        for (id, at) in [(1, NOW), (2, NOW + 1), (3, NOW + 2)] {
+            s.bookmark(ME, id, at).unwrap();
+        }
+        s.mark_opened(ME, 1).unwrap();
+        s.mark_opened(ME, 3).unwrap();
+        let mut taken = s.unbookmark_opened(ME).unwrap();
+        taken.sort_by_key(|b| b.id);
+        let had = |id, at| Bookmark { id, at };
+        assert_eq!(taken, [had(1, NOW), had(3, NOW + 2)]);
+        assert_eq!(headlines(&s.bookmarks(ME).unwrap()), ["a2"]);
+        assert!(s.unbookmark_opened(ME).unwrap().is_empty());
+
+        // An entry that the reader cannot reach keeps the others from coming back.
+        let foreign = [had(1, NOW), had(9, NOW)];
+        assert!(matches!(
+            s.put_back_bookmarks(ME, &foreign),
+            Err(Error::NotFound)
+        ));
+        assert_eq!(headlines(&s.bookmarks(ME).unwrap()), ["a2"]);
+        s.put_back_bookmarks(ME, &taken).unwrap();
+        assert_eq!(headlines(&s.bookmarks(ME).unwrap()), ["a3", "a2", "a1"]);
     }
 
     #[test]
