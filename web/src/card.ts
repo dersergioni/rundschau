@@ -1,5 +1,6 @@
 import { Card, put, remove } from "./api.js";
 import { element } from "./dom.js";
+import { say } from "./language.js";
 import type { Look } from "./looks.js";
 import { sourceAt } from "./router.js";
 import { when } from "./time.js";
@@ -59,7 +60,7 @@ export function cardRow(card: Card, look: Look = "compact", tag: string | null =
   const row = element("li", tile ? "card pictures" : "card");
   // The text of a row stands in a column of its own beside the bookmark. A tile holds it itself.
   const text = tile ? row : element("div");
-  const watched = element("span", "watched", "watched");
+  const watched = element("span", "watched", say("watched"));
   const headline = element(card.link ? "a" : "span", "headline", card.headline);
   if (headline instanceof HTMLAnchorElement) outside(headline, card.link!);
   const time = element("time", "", when(card.time));
@@ -94,7 +95,7 @@ export function cardRow(card: Card, look: Look = "compact", tag: string | null =
   const bookmark = element("button", "icon bookmark");
   bookmark.type = "button";
   bookmark.innerHTML = BOOKMARK;
-  bookmark.setAttribute("aria-label", "Bookmark");
+  bookmark.setAttribute("aria-label", say("Bookmark"));
   // The card itself keeps the state, for a row that is drawn anew from it.
   const show = () => {
     bookmark.setAttribute("aria-pressed", String(card.bookmarked));

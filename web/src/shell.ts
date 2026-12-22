@@ -5,6 +5,7 @@ import { element } from "./dom.js";
 import { startFolders } from "./folders.js";
 import { FoundView, showFound } from "./found.js";
 import { startKeys } from "./keys.js";
+import { say } from "./language.js";
 import { keepLooksOf, startLooks } from "./looks.js";
 import { startPanel } from "./panel.js";
 import { ALL, Route, start, timelineAt } from "./router.js";
@@ -145,9 +146,10 @@ export function startShell(): void {
     if (route?.view === "timeline") {
       const shown = route;
       if (shown.source !== null) name = sources.find((s) => s.id === shown.source)?.title ?? "";
-      else name = shown.folder === null ? "All" : (folders.find((f) => f.id === shown.folder)?.name ?? "");
+      else name = shown.folder === null ? say("All") : (folders.find((f) => f.id === shown.folder)?.name ?? "");
       if (name && shown.tag !== null && shown.source === null) name += ` · ${shown.tag}`;
-    } else if (route) name = { sources: "Sources", bookmarks: "Bookmarks", account: "Account" }[route.view];
+    } else if (route)
+      name = { sources: say("Sources"), bookmarks: say("Bookmarks"), account: say("Account") }[route.view];
     part("title").textContent = name;
     part("here").textContent = name;
     if (route?.view === "timeline") {
@@ -212,7 +214,7 @@ export function startShell(): void {
       sources: theirs,
       recount,
     };
-    if (to === null) main.append(element("p", "end", "No such page"));
+    if (to === null) main.append(element("p", "end", say("No such page")));
     else if (to.view === "sources") foldersChanged = showSources(frame);
     else if (to.view === "bookmarks") showBookmarks(frame);
     else if (to.view === "account") showAccount(frame);

@@ -1,5 +1,6 @@
 import { FETCHING_WITHIN, Found, Imported, Source, Sources, ask, patch, post, put, remove } from "./api.js";
-import { button, element, exactField, isTouched, listRow, outcome, redraw } from "./dom.js";
+import { button, element, exactField, failed, isTouched, listRow, outcome, redraw } from "./dom.js";
+import { say, sayIfKnown } from "./language.js";
 import { keep, kept, sourceAt } from "./router.js";
 import type { Frame } from "./shell.js";
 import { when } from "./time.js";
@@ -7,11 +8,15 @@ import { when } from "./time.js";
 /** One failed round is not news. The error of a source is shown when it has failed for longer than this, in seconds. */
 const FAILING_FOR = 24 * 60 * 60;
 
-const ORIGIN = { given: "this address", declared: "declared by the site", common: "at a common address" };
-const KIND = { articles: "articles", section: "a section", comments: "comments" };
-const NO_FEED = "No feed found at this address. If the site links one as RSS or Atom, give the address of that link.";
-
-const sources = (n: number) => (n === 1 ? "1 source" : `${n} sources`);
+const ORIGIN = {
+  given: say("this address"),
+  declared: say("declared by the site"),
+  common: say("at a common address"),
+};
+const KIND = { articles: say("articles"), section: say("a section"), comments: say("comments") };
+const NO_FEED = say(
+  "No feed found at this address. If the site links one as RSS or Atom, give the address of that link.",
+);
 
 /** An option of a list to choose from: its value and its name. */
 type Choice = [value: string, name: string];
@@ -31,10 +36,11 @@ function fill(select: HTMLSelectElement, options: Choice[], chosen = select.valu
 
 /** What an import tells the reader. */
 function report(r: Imported): string {
-  let text = `${sources(r.added)} added`;
-  if (r.present > 0) text += `, ${r.present} already here`;
+  let text = r.added === 1 ? say("1 source added") : say("{count} sources added", { count: r.added });
+  if (r.present > 0) text += say(", {count} already here", { count: r.present });
   text += ".";
-  if (r.refused.length > 0) text += ` Left out, without an http or https address: ${r.refused.join(", ")}.`;
+  if (r.refused.length > 0)
+    text += say(" Left out, without an http or https address: {list}.", { list: r.refused.join(", ") });
   return text;
 }
 
@@ -59,9 +65,9 @@ export function showSources(frame: Frame): () => Promise<void> {
   const told = outcome("told");
   // Tells that the server does its work.
   const health = element("p", "health");
-  const address = exactField("Site or YouTube channel address");
+  const address = exactField(say("Site or YouTube channel address"));
   const into = element("select");
-  const find = element("button", "main", "Find feeds");
+  const find = element("button", "main", say("Find feeds"));
   // The feeds found at the address, for the reader to choose from.
   const found = element("div", "found");
   let feeds: Found[] = [];
@@ -69,7 +75,7 @@ export function showSources(frame: Frame): () => Promise<void> {
   const added = new Set<string>();
 
   // What the list is narrowed to, and how many sources that leaves.
-  const words = exactField("Name, address or tag");
+  const words = exactField(say("Name, address or tag"));
   const ofFolder = element("select");
   const ofTag = element("select");
   const left = element("span");
@@ -100,7 +106,7 @@ export function showSources(frame: Frame): () => Promise<void> {
       await change;
       where.textContent = "";
     } catch (e) {
-      where.textContent = `Failed: ${(e as Error).message}`;
+      where.textContent = failed(e);
       succeeded = false;
     }
     changedIn = row;
@@ -117,14 +123,14 @@ export function showSources(frame: Frame): () => Promise<void> {
     // A site is named without "https://" as well.
     address.inputMode = "url";
     address.required = true;
-    into.setAttribute("aria-label", "Folder of the new source");
+    into.setAttribute("aria-label", say("Folder of the new source"));
     form.append(address, into, find);
     form.onsubmit = async (e) => {
       e.preventDefault();
       const focused = document.activeElement === find;
       find.disabled = true;
       note.textContent = "";
-      found.replaceChildren(element("p", "told", "Looking for feeds"));
+      found.replaceChildren(element("p", "told", say("Looking for feeds")));
       added.clear();
       // An address that gave nothing stays, for the reader to mend it.
       try {
@@ -132,7 +138,7 @@ export function showSources(frame: Frame): () => Promise<void> {
         if (feeds.length === 0) note.textContent = NO_FEED;
       } catch (e) {
         feeds = [];
-        note.textContent = `Failed: ${(e as Error).message}`;
+        note.textContent = failed(e);
       }
       find.disabled = false;
       if (focused) find.focus();
@@ -145,9 +151,9 @@ export function showSources(frame: Frame): () => Promise<void> {
     const form = element("form", "fields");
     form.role = "search";
     words.enterKeyHint = "search";
-    words.setAttribute("aria-label", "Words of a source");
-    ofFolder.setAttribute("aria-label", "Sources of the folder");
-    ofTag.setAttribute("aria-label", "Sources with the tag");
+    words.setAttribute("aria-label", say("Words of a source"));
+    ofFolder.setAttribute("aria-label", say("Sources of the folder"));
+    ofTag.setAttribute("aria-label", say("Sources with the tag"));
     left.role = "status";
     const sift = () => {
       keep({ sifted: { words: words.value, folder: ofFolder.value, tag: ofTag.value } });
@@ -187,14 +193,14 @@ export function showSources(frame: Frame): () => Promise<void> {
 
   function exchange(): HTMLElement {
     const row = element("div", "exchange");
-    const out = element("a", "", "Export OPML");
+    const out = element("a", "", say("Export OPML"));
     out.href = "/api/opml";
     out.download = "rundschau.opml";
     const file = element("input");
     file.type = "file";
     file.accept = ".opml,.xml";
     file.hidden = true;
-    const take = button("Import OPML", () => file.click());
+    const take = button(say("Import OPML"), () => file.click());
     file.onchange = async () => {
       const chosen = file.files?.[0];
       // The same file can be chosen again.
@@ -205,7 +211,7 @@ export function showSources(frame: Frame): () => Promise<void> {
         told.textContent = report(await post<Imported>("/api/opml", chosen));
         await frame.reloadFolders();
       } catch (e) {
-        told.textContent = `Failed: ${(e as Error).message}`;
+        told.textContent = failed(e);
       }
       take.disabled = false;
     };
@@ -216,8 +222,11 @@ export function showSources(frame: Frame): () => Promise<void> {
   /** What tells the reader which of the feeds of a site to take. */
   function facts(f: Found): string {
     const facts = [ORIGIN[f.origin], KIND[f.kind]];
-    if (f.per_week !== null) facts.push(f.per_week < 1 ? "under 1 a week" : `about ${Math.round(f.per_week)} a week`);
-    if (f.last_entry_at !== null) facts.push(`last entry: ${when(f.last_entry_at)}`);
+    if (f.per_week !== null)
+      facts.push(
+        f.per_week < 1 ? say("under 1 a week") : say("about {count} a week", { count: Math.round(f.per_week) }),
+      );
+    if (f.last_entry_at !== null) facts.push(say("last entry: {when}", { when: when(f.last_entry_at) }));
     return facts.join(" · ");
   }
 
@@ -227,11 +236,11 @@ export function showSources(frame: Frame): () => Promise<void> {
     li.append(...f.headlines.map((headline) => element("span", "address latest", headline)));
     li.append(element("span", "address", f.feed_url));
     if (added.has(f.feed_url)) {
-      li.append(element("span", "address", "Added"));
+      li.append(element("span", "address", say("Added")));
       return li;
     }
     const add = button(
-      "Add",
+      say("Add"),
       async () => {
         add.disabled = true;
         const source = { feed_url: f.feed_url, folder_id: Number(into.value) };
@@ -241,7 +250,13 @@ export function showSources(frame: Frame): () => Promise<void> {
           if (feeds.every((feed) => added.has(feed.feed_url))) {
             close();
             // The list below may be narrowed, and is long in any case.
-            found.append(element("p", "told", `${f.title} added to ${into.selectedOptions[0].text}`));
+            found.append(
+              element(
+                "p",
+                "told",
+                say("{source} added to {folder}", { source: f.title, folder: into.selectedOptions[0].text }),
+              ),
+            );
             return;
           }
         }
@@ -266,15 +281,22 @@ export function showSources(frame: Frame): () => Promise<void> {
     }
     const items = element("ul");
     items.append(...feeds.map(foundItem));
-    found.replaceChildren(items, button("Done", close));
+    found.replaceChildren(items, button(say("Done"), close));
   }
 
   /** What the list tells of a source: where its feed is, and how the fetching goes. */
   function state(s: Source): HTMLElement[] {
     const lines = [element("span", "address", s.feed_url)];
-    if (s.last_entry_at !== null) lines.push(element("span", "address", `last entry: ${when(s.last_entry_at)}`));
+    if (s.last_entry_at !== null)
+      lines.push(element("span", "address", say("last entry: {when}", { when: when(s.last_entry_at) })));
     if (s.error !== null && s.failing_since !== null && Date.now() / 1000 - s.failing_since > FAILING_FOR) {
-      lines.push(element("span", "failing", `failing since ${when(s.failing_since)}: ${s.error}`));
+      lines.push(
+        element(
+          "span",
+          "failing",
+          say("failing since {when}: {error}", { when: when(s.failing_since), error: sayIfKnown(s.error) }),
+        ),
+      );
     }
     return lines;
   }
@@ -297,9 +319,9 @@ export function showSources(frame: Frame): () => Promise<void> {
     const form = element("form", "row");
     const field = element("input");
     field.required = true;
-    field.placeholder = "New tag";
-    field.setAttribute("aria-label", "New tag of the source");
-    form.append(field, element("button", "", "Add"));
+    field.placeholder = say("New tag");
+    field.setAttribute("aria-label", say("New tag of the source"));
+    form.append(field, element("button", "", say("Add")));
     form.onsubmit = async (e) => {
       e.preventDefault();
       const typed = field.value;
@@ -329,7 +351,7 @@ export function showSources(frame: Frame): () => Promise<void> {
     const buttons = element("div", "row");
     if (removing) {
       const yes = button(
-        "Remove",
+        say("Remove"),
         async () => {
           removing = false;
           if (!(await act(remove(`/api/sources/${s.id}`), pickedNote))) drawList();
@@ -337,7 +359,7 @@ export function showSources(frame: Frame): () => Promise<void> {
         "away",
       );
       const no = button(
-        "Keep",
+        say("Keep"),
         () => {
           removing = false;
           drawList();
@@ -345,13 +367,17 @@ export function showSources(frame: Frame): () => Promise<void> {
         "main",
       );
       buttons.append(no, yes);
-      return [element("p", "", `Remove ${s.title}? Its unseen entries leave the timeline.`), pickedNote, buttons];
+      return [
+        element("p", "", say("Remove {source}? Its unseen entries leave the timeline.", { source: s.title })),
+        pickedNote,
+        buttons,
+      ];
     }
 
     const title = element("input", "title");
     title.value = s.title;
     title.required = true;
-    title.setAttribute("aria-label", "Title of the source");
+    title.setAttribute("aria-label", say("Title of the source"));
     // A change that fails leaves what the source had.
     title.onchange = async () => {
       if (!(await act(patch(`/api/sources/${s.id}`, { title: title.value }), pickedNote)))
@@ -359,13 +385,13 @@ export function showSources(frame: Frame): () => Promise<void> {
     };
     const move = element("select");
     fill(move, folderChoices(), String(s.folder_id));
-    move.setAttribute("aria-label", "Folder of the source");
+    move.setAttribute("aria-label", say("Folder of the source"));
     move.onchange = async () => {
       const change = patch(`/api/sources/${s.id}`, { folder_id: Number(move.value) });
       if (!(await act(change, pickedNote))) move.value = String(stored(s).folder_id);
     };
     const drop = button(
-      "Remove",
+      say("Remove"),
       () => {
         removing = true;
         drawList();
@@ -373,7 +399,7 @@ export function showSources(frame: Frame): () => Promise<void> {
       "away",
     );
     const done = button(
-      "Done",
+      say("Done"),
       () => {
         picked = null;
         drawList();
@@ -398,12 +424,12 @@ export function showSources(frame: Frame): () => Promise<void> {
       };
       const name = element("a", "name", s.title);
       name.href = sourceAt(s.id);
-      const edit = button("Edit", pick);
-      edit.ariaLabel = `Edit ${s.title}`;
+      const edit = button(say("Edit"), pick);
+      edit.ariaLabel = say("Edit {source}", { source: s.title });
       const head = element("div", "named");
       head.append(name, edit);
       li.append(head);
-      if (s.tags.length > 0) li.append(element("span", "address", `tags: ${s.tags.join(", ")}`));
+      if (s.tags.length > 0) li.append(element("span", "address", say("tags: {tags}", { tags: s.tags.join(", ") })));
       li.append(...state(s));
     }
     return li;
@@ -412,18 +438,21 @@ export function showSources(frame: Frame): () => Promise<void> {
   /** What stands around the list. */
   function drawFrame(): void {
     const { folders, fetched_at, backup_at } = listed;
-    shortsState.textContent = listed.shorts ? "YouTube Shorts are shown" : "YouTube Shorts are hidden";
-    shortsButton.textContent = listed.shorts ? "Hide" : "Show";
-    const at = (time: number | null) => (time === null ? "not yet" : when(time));
-    health.textContent = `Last round of fetching: ${at(fetched_at)}. Last backup: ${at(backup_at)}.`;
+    shortsState.textContent = listed.shorts ? say("YouTube Shorts are shown") : say("YouTube Shorts are hidden");
+    shortsButton.textContent = listed.shorts ? say("Hide") : say("Show");
+    const at = (time: number | null) => (time === null ? say("not yet") : when(time));
+    health.textContent = say("Last round of fetching: {fetched}. Last backup: {backup}.", {
+      fetched: at(fetched_at),
+      backup: at(backup_at),
+    });
     // The folder chosen for a new source stays chosen while it is there.
     const kept = folders.find((f) => String(f.id) === into.value) ?? folders.find((f) => f.is_default)!;
     fill(into, folderChoices(), String(kept.id));
-    fill(ofFolder, [["", "All folders"], ...folderChoices()], before?.sifted?.folder);
+    fill(ofFolder, [["", say("All folders")], ...folderChoices()], before?.sifted?.folder);
     // A tag has a sign before it: its name may be that of another value.
     fill(
       ofTag,
-      [["", "All tags"], ["none", "No tag"], ...allTags().map((tag): Choice => [`=${tag}`, tag])],
+      [["", say("All tags")], ["none", say("No tag")], ...allTags().map((tag): Choice => [`=${tag}`, tag])],
       before?.sifted?.tag,
     );
   }
@@ -431,7 +460,7 @@ export function showSources(frame: Frame): () => Promise<void> {
   function drawList(): void {
     const all = listed.sources.length;
     const shown = listed.sources.filter(sifted);
-    left.textContent = shown.length < all ? `${shown.length} of ${all}` : String(all);
+    left.textContent = shown.length < all ? say("{shown} of {all}", { shown: shown.length, all }) : String(all);
     // A folder without sources is told as long as nothing narrows the list.
     const folders = listed.folders.filter((f) => shown.length === all || shown.some((s) => s.folder_id === f.id));
     const sections = () =>
@@ -466,9 +495,9 @@ export function showSources(frame: Frame): () => Promise<void> {
   }
 
   const page = element("div", "sources");
-  page.append(element("h2", "heading", "Add a source"), addForm(), note, found);
+  page.append(element("h2", "heading", say("Add a source")), addForm(), note, found);
   words.value = before.sifted?.words ?? "";
-  page.append(headed("Your sources", left), siftForm(), list, shorts, exchange(), told, health);
+  page.append(headed(say("Your sources"), left), siftForm(), list, shorts, exchange(), told, health);
   main.replaceChildren(page);
   void load();
   return load;

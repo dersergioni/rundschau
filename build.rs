@@ -78,7 +78,8 @@ const BUILD_PLACE: &str = "<p class=\"build\"></p>";
 fn build() -> (String, String) {
     let version = env::var("CARGO_PKG_VERSION").unwrap();
     let mut text = version.clone();
-    let mut html = format!("Version {version}");
+    // The page puts the word into the language of the interface.
+    let mut html = format!("<span>Version</span> {version}");
     if let Some(Commit { hash, changed }) = commit() {
         let short = &hash[..7];
         let repository = env::var("CARGO_PKG_REPOSITORY").unwrap();

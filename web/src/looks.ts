@@ -1,4 +1,5 @@
 import { element } from "./dom.js";
+import { say } from "./language.js";
 import { ALL, Scope } from "./router.js";
 
 const PICTURES = `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2.75 2.75h4.5v4.5h-4.5zM10.75 2.75h4.5v4.5h-4.5zM2.75 10.75h4.5v4.5h-4.5zM10.75 10.75h4.5v4.5h-4.5z" /></svg>`;
@@ -81,10 +82,10 @@ export type LookSwitch = {
 export function startLooks(place: HTMLElement, changed: () => void): LookSwitch {
   const pictures = element("button", "icon");
   pictures.innerHTML = PICTURES;
-  pictures.setAttribute("aria-label", "Pictures");
-  pictures.title = "Tiles with pictures";
-  const forAll = element("button", "for-all", "For all");
-  forAll.title = "Give every timeline this look";
+  pictures.setAttribute("aria-label", say("Pictures"));
+  pictures.title = say("Tiles with pictures");
+  const forAll = element("button", "for-all", say("For all"));
+  forAll.title = say("Give every timeline this look");
   place.append(forAll, pictures);
   let shown = ALL;
 

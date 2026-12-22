@@ -1,6 +1,7 @@
 import { Card, Marked, More, Older, Opened, Refused, ask, post, renewPage, untilAnswered } from "../api.js";
 import { cardFocus, cardRow } from "../card.js";
 import { button, element, tellWaiting } from "../dom.js";
+import { say } from "../language.js";
 import { lookOf } from "../looks.js";
 import { Scope, queryOf } from "../router.js";
 import type { Frame } from "../shell.js";
@@ -58,7 +59,7 @@ export function showTimeline({ folder, tag, source }: Scope, frame: Frame): Time
   // The line at the place where the reading position was when the view was loaded.
   const mark = element("li", "mark");
   mark.role = "separator";
-  mark.ariaLabel = "Unseen from here";
+  mark.ariaLabel = say("Unseen from here");
 
   let look = lookOf(scope);
   list.classList.toggle("tiles", look === "pictures");
@@ -66,14 +67,14 @@ export function showTimeline({ folder, tag, source }: Scope, frame: Frame): Time
   // The way back has one place in the bar: "Read from here" while the top
   // edge is above the reading position, and otherwise "Undo" while the last
   // skip can be undone.
-  const undo = element("button", "", "Undo");
-  const from = element("button", "", "Read from here");
+  const undo = element("button", "", say("Undo"));
+  const from = element("button", "", say("Read from here"));
   const back = element("span", "back");
   back.append(undo, from);
   let undoable = false;
   let above = false;
   // Shown while there is something to skip.
-  const newest = element("button", "newest", "Skip to newest");
+  const newest = element("button", "newest", say("Skip to newest"));
   newest.hidden = true;
   tools.replaceChildren(back, newest);
   showWayBack();
@@ -118,12 +119,14 @@ export function showTimeline({ folder, tag, source }: Scope, frame: Frame): Time
     offered = false;
     if (rows.length > 0) {
       // Until the rest of the unseen entries is loaded, nothing stands there.
-      end.textContent = timeline.moreLeft ? "" : "Nothing more has come";
+      end.textContent = timeline.moreLeft ? "" : say("Nothing more has come");
       return;
     }
-    end.textContent = "Nothing has come yet. A source brings the entries published since the day before it was added.";
+    end.textContent = say(
+      "Nothing has come yet. A source brings the entries published since the day before it was added.",
+    );
     if (source !== null) return;
-    const add = element("a", "", "Add a source");
+    const add = element("a", "", say("Add a source"));
     add.href = "/sources";
     end.append(" ", add);
   }
@@ -275,7 +278,7 @@ export function showTimeline({ folder, tag, source }: Scope, frame: Frame): Time
     if (lacking && !endOnScreen()) more(true);
     else if (lacking && !offered) {
       offered = true;
-      end.replaceChildren(button("More has come", () => more(true)));
+      end.replaceChildren(button(say("More has come"), () => more(true)));
     } else if (!lacking && offered) tellEnd();
   }
 

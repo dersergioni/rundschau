@@ -1,5 +1,8 @@
+import { say } from "./language.js";
 /** As the device says, or as the reader has chosen. The choice is kept in the browser. */
-const MODES = ["auto", "light", "dark"];
+const MODES = ["auto", "light", "dark"] as const;
+
+type Mode = (typeof MODES)[number];
 
 /**
  * Makes the button go through the colour themes. Its sign is a sun for
@@ -8,10 +11,11 @@ const MODES = ["auto", "light", "dark"];
  */
 export function startTheme(button: HTMLButtonElement): void {
   const root = document.documentElement;
-  const mode = () => (MODES.includes(root.dataset.theme!) ? root.dataset.theme! : "auto");
+  const mode = (): Mode => MODES.find((m) => m === root.dataset.theme) ?? "auto";
   const show = () => {
-    button.setAttribute("aria-label", `Theme: ${mode()}`);
-    button.title = `Theme: ${mode()}`;
+    const name = { auto: say("Theme: auto"), light: say("Theme: light"), dark: say("Theme: dark") }[mode()];
+    button.setAttribute("aria-label", name);
+    button.title = name;
   };
 
   button.onclick = () => {

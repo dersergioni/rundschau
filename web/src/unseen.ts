@@ -1,5 +1,6 @@
 import { Unseen, ask } from "./api.js";
 import { element } from "./dom.js";
+import { say } from "./language.js";
 import { Scope, queryOf } from "./router.js";
 
 /** The page looks this often, in ms, what the feeds and the other devices have changed. */
@@ -25,7 +26,7 @@ function tell(a: HTMLAnchorElement): void {
   const count = waitingIn({ folder: id(folder), source: id(source), tag: tag ?? null });
   a.querySelector(".count")!.textContent = count ? String(count) : "";
   const name = a.querySelector(".view")!.textContent;
-  a.ariaLabel = count ? `${name}, ${count} unseen` : name;
+  a.ariaLabel = count ? say("{name}, {count} unseen", { name, count }) : name;
 }
 
 /** How many unseen entries wait in a timeline. */

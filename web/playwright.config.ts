@@ -7,6 +7,8 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: true,
   reporter: "line",
+  // The page speaks the language of the browser, and the tests read it in English.
+  use: { locale: "en-GB" },
   projects: [
     // The rules of the page that need no browser.
     { name: "rules", testMatch: /rules\/.*\.spec\.ts/ },

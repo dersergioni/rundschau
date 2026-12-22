@@ -1,4 +1,5 @@
 import { element, exactField, isTouched } from "./dom.js";
+import { say } from "./language.js";
 
 /** The search begins when the reader has paused for this long, in ms. */
 const PAUSE = 200;
@@ -33,20 +34,20 @@ function iconButton(name: string, sign: string): HTMLButtonElement {
  * and `left` when the reader goes out of the field.
  */
 export function startSearch(form: HTMLFormElement, changed: () => void, left: () => void): SearchField {
-  const open = iconButton("Search", LENS);
+  const open = iconButton(say("Search"), LENS);
   open.classList.add("open");
-  const field = exactField("Headline or source");
+  const field = exactField(say("Headline or source"));
   field.enterKeyHint = "search";
-  field.setAttribute("aria-label", "Headline or source");
-  const clear = iconButton("Clear the search", CROSS);
+  field.setAttribute("aria-label", say("Headline or source"));
+  const clear = iconButton(say("Clear the search"), CROSS);
   clear.classList.add("clear");
   const past = element("input");
   past.type = "checkbox";
   // The browser keeps the choice, so each device has its own.
   past.checked = localStorage.getItem("past") !== "off";
   const label = element("label");
-  label.title = "Search the entries you have seen and the older ones too";
-  label.append(past, "Past entries");
+  label.title = say("Search the entries you have seen and the older ones too");
+  label.append(past, say("Past entries"));
   form.append(open, field, clear, label);
 
   // Runs while the field holds what has not been told yet.

@@ -1,6 +1,7 @@
 import { Bookmark, Card, ask, post, remove } from "./api.js";
 import { cardRow } from "./card.js";
 import { button, element } from "./dom.js";
+import { say } from "./language.js";
 import { kept } from "./router.js";
 import type { Frame } from "./shell.js";
 import { inTurn } from "./turn.js";
@@ -31,13 +32,13 @@ export function showBookmarks(frame: Frame): void {
     let taken: Bookmark[] = [];
 
     const list = element("ol", "cards bookmarks");
-    const clear = button("Remove watched", () =>
+    const clear = button(say("Remove watched"), () =>
       change(clear, undo, async () => {
         taken = await remove<Bookmark[]>("/api/bookmarks/opened");
         for (const { id } of taken) gone.add(id);
       }),
     );
-    const undo = button("Undo", () =>
+    const undo = button(say("Undo"), () =>
       change(undo, clear, async () => {
         await post("/api/bookmarks", taken);
         for (const { id } of taken) gone.delete(id);
@@ -54,7 +55,7 @@ export function showBookmarks(frame: Frame): void {
     const draw = () => {
       const shown = rows.filter(({ card }) => !gone.has(card.id));
       list.replaceChildren(...shown.map(({ row }) => row));
-      end.textContent = shown.length === 0 ? "No bookmarks" : "";
+      end.textContent = shown.length === 0 ? say("No bookmarks") : "";
       showButtons();
     };
     /**

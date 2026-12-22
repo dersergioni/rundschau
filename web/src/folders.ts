@@ -1,5 +1,6 @@
 import { Folder, Panel, patch, post, put, remove } from "./api.js";
-import { button as plainButton, element, groupName, outcome } from "./dom.js";
+import { button as plainButton, element, failed, groupName, outcome } from "./dom.js";
+import { say } from "./language.js";
 import { sourcesIn } from "./names.js";
 import { ALL, sourceAt, timelineAt } from "./router.js";
 import { timelineLink } from "./unseen.js";
@@ -21,14 +22,14 @@ function unfolded(): number[] {
 
 const keepUnfolded = (ids: number[]) => localStorage.setItem("unfolded", JSON.stringify(ids));
 
-/** Where the focus goes when the button that was pressed is gone or can do no more. */
+/** Where the focus goes when the button that was pressed is gone or can do no more, by the words of the buttons. */
 const NEXT: Record<string, string> = {
-  Edit: "Done",
-  Done: "Edit",
-  Keep: "Remove",
-  Remove: "Done",
-  Up: "Down",
-  Down: "Up",
+  [say("Edit")]: say("Done"),
+  [say("Done")]: say("Edit"),
+  [say("Keep")]: say("Remove"),
+  [say("Remove")]: say("Done"),
+  [say("Up")]: say("Down"),
+  [say("Down")]: say("Up"),
 };
 
 export type FolderColumn = {
@@ -71,7 +72,7 @@ export function startFolders(panel: HTMLElement, changed: () => Promise<void>): 
       note.textContent = "";
       done();
     } catch (e) {
-      note.textContent = `Failed: ${(e as Error).message}`;
+      note.textContent = failed(e);
       undo();
     }
     await changed();
@@ -104,7 +105,7 @@ export function startFolders(panel: HTMLElement, changed: () => Promise<void>): 
     const unfold = element("button", "unfold");
     unfold.type = "button";
     unfold.innerHTML = UNFOLD;
-    unfold.ariaLabel = `Sources of ${f.name}`;
+    unfold.ariaLabel = say("Sources of {folder}", { folder: f.name });
     const show = (open: boolean) => {
       unfold.ariaExpanded = String(open);
       leaves.replaceChildren(...(open ? own.map(leaf) : []));
@@ -129,15 +130,15 @@ export function startFolders(panel: HTMLElement, changed: () => Promise<void>): 
   }
 
   function links(): HTMLElement[] {
-    const edit = button("Edit", () => {
+    const edit = button(say("Edit"), () => {
       editing = true;
       draw();
     });
-    edit.setAttribute("aria-label", "Edit folders");
+    edit.setAttribute("aria-label", say("Edit folders"));
     const nav = element("nav");
-    nav.setAttribute("aria-label", "Folders");
+    nav.setAttribute("aria-label", say("Folders"));
     nav.append(...folders.flatMap(branch));
-    return [groupName("Folders", edit), nav];
+    return [groupName(say("Folders"), edit), nav];
   }
 
   /** The row of the picked folder: its name to change, and the ways to move and remove it. */
@@ -145,7 +146,7 @@ export function startFolders(panel: HTMLElement, changed: () => Promise<void>): 
     if (removing) {
       const home = folders.find((other) => other.is_default)!.name;
       const yes = button(
-        "Remove",
+        say("Remove"),
         () => {
           picked = null;
           removing = false;
@@ -155,7 +156,7 @@ export function startFolders(panel: HTMLElement, changed: () => Promise<void>): 
         "away",
       );
       const no = button(
-        "Keep",
+        say("Keep"),
         () => {
           removing = false;
           draw();
@@ -164,19 +165,19 @@ export function startFolders(panel: HTMLElement, changed: () => Promise<void>): 
       );
       const buttons = element("div", "row");
       buttons.append(no, yes);
-      return [element("p", "", `Remove ${f.name}? Its sources move to ${home}.`), buttons];
+      return [element("p", "", say("Remove {folder}? Its sources move to {home}.", { folder: f.name, home })), buttons];
     }
 
     const name = element("input");
     name.value = f.name;
     name.required = true;
-    name.setAttribute("aria-label", "Name of the folder");
+    name.setAttribute("aria-label", say("Name of the folder"));
     const stored = () => (name.value = folders.find((other) => other.id === f.id)?.name ?? "");
     name.onchange = () => void act(patch(`/api/folders/${f.id}`, { name: name.value }), undefined, stored);
 
     const move = (up: boolean) => void act(put(`/api/folders/${f.id}/place`, { up }));
-    const up = button("Up", () => move(true));
-    const down = button("Down", () => move(false));
+    const up = button(say("Up"), () => move(true));
+    const down = button(say("Down"), () => move(false));
     up.disabled = at === 0;
     down.disabled = at === folders.length - 1;
     const buttons = element("div", "row");
@@ -184,11 +185,11 @@ export function startFolders(panel: HTMLElement, changed: () => Promise<void>): 
     if (!f.is_default) {
       buttons.append(
         button(
-          "Remove",
+          say("Remove"),
           () => {
             removing = true;
             // A second press of the same key keeps the folder.
-            pressed = "Keep";
+            pressed = say("Keep");
             draw();
           },
           "away",
@@ -226,10 +227,10 @@ export function startFolders(panel: HTMLElement, changed: () => Promise<void>): 
     const form = element("form", "row");
     const name = element("input");
     name.required = true;
-    name.placeholder = "New folder";
+    name.placeholder = say("New folder");
     name.value = newName;
     name.oninput = () => (newName = name.value);
-    form.append(name, element("button", "", "Add"));
+    form.append(name, element("button", "", say("Add")));
     form.onsubmit = async (e) => {
       e.preventDefault();
       await act(post("/api/folders", { name: name.value }), () => (newName = ""));
@@ -238,14 +239,14 @@ export function startFolders(panel: HTMLElement, changed: () => Promise<void>): 
     };
 
     const done = button(
-      "Done",
+      say("Done"),
       () => {
         endEditing();
         draw();
       },
       "main",
     );
-    return [groupName("Folders", done), rows, form, note];
+    return [groupName(say("Folders"), done), rows, form, note];
   }
 
   function draw(): void {
@@ -255,8 +256,8 @@ export function startFolders(panel: HTMLElement, changed: () => Promise<void>): 
     const wordOf = (b: HTMLButtonElement) => b.textContent || b.ariaLabel;
     const word = pressed || (focused instanceof HTMLButtonElement && panel.contains(focused) ? wordOf(focused)! : "");
     const common = element("nav");
-    common.setAttribute("aria-label", "All folders");
-    const all = link(null, "All");
+    common.setAttribute("aria-label", say("All folders"));
+    const all = link(null, say("All"));
     all.insertAdjacentHTML("afterbegin", ALL_SIGN);
     common.append(all);
     panel.replaceChildren(common, ...(editing ? editor() : links()));

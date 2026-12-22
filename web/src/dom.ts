@@ -1,3 +1,4 @@
+import { say, sayIfKnown } from "./language.js";
 export function element<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   className = "",
@@ -47,10 +48,13 @@ const WAITING_AFTER = 1000;
 /** Tells in `line`, while it is empty, that a view waits for the server. The function that it gives back ends the waiting. */
 export function tellWaiting(line: HTMLElement, signal: AbortSignal): () => void {
   const waiting = setTimeout(() => {
-    if (!signal.aborted && !line.hasChildNodes()) line.textContent = "Waiting for the server";
+    if (!signal.aborted && !line.hasChildNodes()) line.textContent = say("Waiting for the server");
   }, WAITING_AFTER);
   return () => clearTimeout(waiting);
 }
+
+/** Why a press has failed, for the line under it. */
+export const failed = (e: unknown) => say("Failed: {why}", { why: sayIfKnown((e as Error).message) });
 
 /** A row of a list that `redraw` draws anew, with the key by which it is known again. */
 export function listRow(key: number): HTMLLIElement {

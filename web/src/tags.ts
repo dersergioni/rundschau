@@ -1,4 +1,5 @@
 import { element, groupName } from "./dom.js";
+import { say } from "./language.js";
 import { ALL, Route, timelineAt } from "./router.js";
 import { timelineLink } from "./unseen.js";
 
@@ -14,13 +15,13 @@ export function showTags(panel: HTMLElement, tags: string[], route: Route | null
   const { folder, source, tag: current } = route?.view === "timeline" ? route : ALL;
 
   const nav = element("nav");
-  nav.setAttribute("aria-label", "Tags");
+  nav.setAttribute("aria-label", say("Tags"));
   for (const tag of tags) {
     const a = timelineLink(tag, { tag });
     a.href = timelineAt(tag === current ? { folder, source, tag: null } : { ...ALL, folder, tag });
     if (tag === current) a.setAttribute("aria-current", "true");
     nav.append(a);
   }
-  panel.replaceChildren(...(tags.length > 0 ? [groupName("Tags"), nav] : []));
+  panel.replaceChildren(...(tags.length > 0 ? [groupName(say("Tags")), nav] : []));
   for (const a of nav.querySelectorAll("a")) if (a.dataset.tag === kept) a.focus();
 }

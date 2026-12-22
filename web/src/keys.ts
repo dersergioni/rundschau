@@ -1,5 +1,6 @@
 import { cardFocus } from "./card.js";
 import { button, element } from "./dom.js";
+import { say } from "./language.js";
 
 /** The keys by their places on the keyboard, so that they work in any layout. */
 const KEYS: Record<string, "next" | "previous" | "open" | "bookmark"> = {
@@ -19,21 +20,21 @@ const PANEL: Record<string, [group: "folder" | "tag", step: 1 | -1]> = {
 
 /** What "?" shows: the keys and what each of them does. */
 const HELP = [
-  ["j", "The next card"],
-  ["k", "The previous card"],
-  ["o, Enter", "Open the article"],
-  ["s", "Bookmark, or take the bookmark away"],
-  ["Shift+j", "The next folder"],
-  ["Shift+k", "The previous folder"],
-  ["t", "The next tag"],
-  ["Shift+t", "The previous tag"],
-  ["?", "These keys"],
+  ["j", say("The next card")],
+  ["k", say("The previous card")],
+  ["o, Enter", say("Open the article")],
+  ["s", say("Bookmark, or take the bookmark away")],
+  ["Shift+j", say("The next folder")],
+  ["Shift+k", say("The previous folder")],
+  ["t", say("The next tag")],
+  ["Shift+t", say("The previous tag")],
+  ["?", say("These keys")],
 ];
 
 /** The list of the keys, over the page until the reader closes it. */
 function keyList(): HTMLDialogElement {
   const dialog = element("dialog", "keys");
-  const heading = element("h2", "", "Keys");
+  const heading = element("h2", "", say("Keys"));
   heading.id = "keys";
   dialog.setAttribute("aria-labelledby", heading.id);
   const list = element("dl");
@@ -41,7 +42,7 @@ function keyList(): HTMLDialogElement {
   dialog.append(
     heading,
     list,
-    button("Close", () => dialog.close(), "main"),
+    button(say("Close"), () => dialog.close(), "main"),
   );
   document.body.append(dialog);
   return dialog;

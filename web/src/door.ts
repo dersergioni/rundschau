@@ -1,5 +1,6 @@
 import { Invited, Refused, ask, post } from "./api.js";
-import { element, outcome } from "./dom.js";
+import { element, failed, outcome } from "./dom.js";
+import { say } from "./language.js";
 
 /**
  * What the page shows to a device that is not signed in, in place of the
@@ -39,7 +40,7 @@ export function form(fields: HTMLInputElement[], word: string, send: () => Promi
       await send();
       note.textContent = "";
     } catch (e) {
-      note.textContent = `Failed: ${(e as Error).message}`;
+      note.textContent = failed(e);
     }
     done.disabled = false;
   };
@@ -48,29 +49,29 @@ export function form(fields: HTMLInputElement[], word: string, send: () => Promi
 
 /** The two fields of a new password, and the check that they hold the same. */
 export function newPassword(): { fields: HTMLInputElement[]; chosen: () => string } {
-  const password = field("password", "New password", "new-password");
-  const again = field("password", "The new password again", "new-password");
+  const password = field("password", say("New password"), "new-password");
+  const again = field("password", say("The new password again"), "new-password");
   password.minLength = 8;
   const chosen = () => {
-    if (password.value !== again.value) throw new Refused("the two passwords differ");
+    if (password.value !== again.value) throw new Refused(say("the two passwords differ"));
     return password.value;
   };
   return { fields: [password, again], chosen };
 }
 
 export function showSignIn(): void {
-  const name = field("text", "Name", "username");
-  const password = field("password", "Password", "current-password");
-  const signIn = form([name, password], "Sign in", async () => {
+  const name = field("text", say("Name"), "username");
+  const password = field("password", say("Password"), "current-password");
+  const signIn = form([name, password], say("Sign in"), async () => {
     await post("/api/sign-in", { name: name.value, password: password.value });
     location.reload();
   });
   const forgot = element(
     "p",
     "told",
-    "Forgot the password? The owner of this server gives you a link to choose a new one.",
+    say("Forgot the password? The owner of this server gives you a link to choose a new one."),
   );
-  door("Sign in", element("h1", "", "Sign in"), signIn, forgot);
+  door(say("Sign in"), element("h1", "", say("Sign in")), signIn, forgot);
   name.focus();
 }
 
@@ -81,22 +82,22 @@ export async function showJoin(token: string): Promise<void> {
   try {
     invited = await ask<Invited>(invitation);
   } catch {
-    const lost = element("p", "", "This invitation does not hold: it was used, or it is older than a week.");
-    return door("Invitation", element("h1", "", "Invitation"), lost);
+    const lost = element("p", "", say("This invitation does not hold: it was used, or it is older than a week."));
+    return door(say("Invitation"), element("h1", "", say("Invitation")), lost);
   }
 
-  const name = field("text", "Name", "username");
+  const name = field("text", say("Name"), "username");
   const { fields, chosen } = newPassword();
   const isNew = invited.name === null;
   if (!isNew) {
     name.value = invited.name!;
     name.readOnly = true;
   }
-  const join = form([name, ...fields], isNew ? "Join" : "Set the password", async () => {
+  const join = form([name, ...fields], isNew ? say("Join") : say("Set the password"), async () => {
     await post(invitation, { name: isNew ? name.value : undefined, password: chosen() });
     location.replace("/");
   });
-  const word = isNew ? "Choose a name and a password" : "Choose a new password";
-  door("Invitation", element("h1", "", word), join);
+  const word = isNew ? say("Choose a name and a password") : say("Choose a new password");
+  door(say("Invitation"), element("h1", "", word), join);
   (isNew ? name : fields[0]).focus();
 }

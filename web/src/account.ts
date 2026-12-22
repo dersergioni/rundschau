@@ -1,12 +1,35 @@
 import { Account, Device, Invitation, Person, ask, post, put, remove } from "./api.js";
-import { button, element, listRow, outcome, redraw } from "./dom.js";
+import { button, element, failed, listRow, outcome, redraw } from "./dom.js";
 import { field, form, newPassword } from "./door.js";
+import { LANGUAGES, Language, choose, language, say, sayIfKnown } from "./language.js";
 import type { Frame } from "./shell.js";
 import { when } from "./time.js";
 
+/** The name of a device as the server gives it, such as "Chrome on Mac", in the language of the interface. */
+function deviceName(name: string): string {
+  const [, browser, system] = name.match(/^(.+) on (.+)$/) ?? [];
+  return browser ? say("{browser} on {system}", { browser: sayIfKnown(browser), system }) : sayIfKnown(name);
+}
+
+/** The languages of the interface, each by its own name. The choice holds for this device. */
+function languageChoice(): HTMLSelectElement {
+  const choice = element("select");
+  choice.setAttribute("aria-label", say("Language"));
+  for (const [code, name] of Object.entries(LANGUAGES)) {
+    const option = element("option", "", name);
+    option.value = code;
+    option.lang = code;
+    option.selected = code === language;
+    choice.append(option);
+  }
+  choice.onchange = () => choose(choice.value as Language);
+  return choice;
+}
+
 /**
- * Shows the account of the reader: the password, and the devices that are
- * signed in. The owner also sees the readers, invites a new one and removes one.
+ * Shows the account of the reader: the password, the devices that are signed
+ * in and the language. The owner also sees the readers, invites a new one and
+ * removes one.
  */
 export function showAccount(frame: Frame): void {
   const { main, tools, signal } = frame;
@@ -27,7 +50,7 @@ export function showAccount(frame: Frame): void {
       await change;
       note.textContent = "";
     } catch (e) {
-      note.textContent = `Failed: ${(e as Error).message}`;
+      note.textContent = failed(e);
     }
     await load();
   }
@@ -38,19 +61,19 @@ export function showAccount(frame: Frame): void {
       await how;
       location.reload();
     } catch (e) {
-      note.textContent = `Failed: ${(e as Error).message}`;
+      note.textContent = failed(e);
     }
   }
 
   function passwordForm(): HTMLFormElement {
-    const old = field("password", "Current password", "current-password");
+    const old = field("password", say("Current password"), "current-password");
     const { fields, chosen } = newPassword();
     const changed = outcome("told");
-    const change = form([old, ...fields], "Change the password", async () => {
+    const change = form([old, ...fields], say("Change the password"), async () => {
       changed.textContent = "";
       await put("/api/account/password", { old: old.value, new: chosen() });
       for (const input of [old, ...fields]) input.value = "";
-      changed.textContent = "The password is changed, and the other devices are signed out.";
+      changed.textContent = say("The password is changed, and the other devices are signed out.");
       void load();
     });
     change.append(changed);
@@ -61,9 +84,17 @@ export function showAccount(frame: Frame): void {
     const li = listRow(d.id);
     const signOut = () => void (d.current ? leave(post("/api/sign-out")) : act(remove(`/api/devices/${d.id}`)));
     li.append(
-      element("p", "", d.current ? `${d.device}, this device` : d.device),
-      element("span", "address", `signed in ${when(d.created_at)}, last used ${when(d.used_at)}`),
-      button("Sign out", signOut),
+      element(
+        "p",
+        "",
+        d.current ? say("{device}, this device", { device: deviceName(d.device) }) : deviceName(d.device),
+      ),
+      element(
+        "span",
+        "address",
+        say("signed in {when}, last used {used}", { when: when(d.created_at), used: when(d.used_at) }),
+      ),
+      button(say("Sign out"), signOut),
     );
     return li;
   }
@@ -75,15 +106,15 @@ export function showAccount(frame: Frame): void {
 
   function reader(r: Person): HTMLLIElement {
     const li = listRow(r.id);
-    const name = r.name ?? "Invited, has not come yet";
+    const name = r.name ?? say("Invited, has not come yet");
     if (r.is_owner) {
-      li.append(element("p", "", `${name}, the owner`));
+      li.append(element("p", "", say("{name}, the owner", { name })));
       return li;
     }
     const buttons = element("div", "row");
     if (removing === r.id) {
       const yes = button(
-        "Remove",
+        say("Remove"),
         () => {
           removing = null;
           void act(remove(`/api/readers/${r.id}`));
@@ -91,7 +122,7 @@ export function showAccount(frame: Frame): void {
         "away",
       );
       const no = button(
-        "Keep",
+        say("Keep"),
         () => {
           removing = null;
           draw();
@@ -99,15 +130,18 @@ export function showAccount(frame: Frame): void {
         "main",
       );
       buttons.append(no, yes);
-      const who = r.name ?? "the invited reader";
-      li.append(element("p", "", `Remove ${who}? Their sources, folders and bookmarks go.`), buttons);
+      const question =
+        r.name === null
+          ? say("Remove the invited reader? Their sources, folders and bookmarks go.")
+          : say("Remove {name}? Their sources, folders and bookmarks go.", { name: r.name });
+      li.append(element("p", "", question), buttons);
       return li;
     }
-    const again = r.name === null ? "New invitation" : "Link for a new password";
+    const again = r.name === null ? say("New invitation") : say("Link for a new password");
     buttons.append(
       button(again, () => void makeLink(post<Invitation>(`/api/readers/${r.id}/invitation`), r.name)),
       button(
-        "Remove",
+        say("Remove"),
         () => {
           removing = r.id;
           draw();
@@ -126,7 +160,7 @@ export function showAccount(frame: Frame): void {
     const shown = element("input");
     shown.readOnly = true;
     shown.value = address;
-    shown.setAttribute("aria-label", "Link");
+    shown.setAttribute("aria-label", say("Link"));
     shown.onfocus = () => shown.select();
     const row = element("div", "add");
     row.append(shown);
@@ -136,11 +170,13 @@ export function showAccount(frame: Frame): void {
         shown.select();
         void navigator.clipboard.writeText(address);
       };
-      row.append(button("Copy", copy));
+      row.append(button(say("Copy"), copy));
     }
-    const whom = name === null ? "the new reader" : name;
-    const how = name === null ? "choose a name and a password" : "choose a new password";
-    return [element("p", "", `Send this link to ${whom}, to ${how}. It holds once, for a week.`), row];
+    const send =
+      name === null
+        ? say("Send this link to the new reader, to choose a name and a password. It holds once, for a week.")
+        : say("Send this link to {name}, to choose a new password. It holds once, for a week.", { name });
+    return [element("p", "", send), row];
   }
 
   function draw(): void {
@@ -165,21 +201,23 @@ export function showAccount(frame: Frame): void {
 
   // What only the owner sees.
   const ofOwner = element("section");
-  const invite = button("Invite a reader", () => void makeLink(post<Invitation>("/api/readers"), null), "main");
-  ofOwner.append(element("h2", "heading", "Readers"), readers, invite, link);
+  const invite = button(say("Invite a reader"), () => void makeLink(post<Invitation>("/api/readers"), null), "main");
+  ofOwner.append(element("h2", "heading", say("Readers")), readers, invite, link);
   ofOwner.hidden = true;
-  const everywhere = button("Sign out everywhere", () => void leave(remove("/api/devices")), "away");
+  const everywhere = button(say("Sign out everywhere"), () => void leave(remove("/api/devices")), "away");
   const page = element("div", "account");
   page.append(
     note,
-    element("h2", "heading", "Password"),
+    element("h2", "heading", say("Password")),
     passwordForm(),
-    element("h2", "heading", "Devices"),
+    element("h2", "heading", say("Devices")),
     devices,
     everywhere,
+    element("h2", "heading", say("Language")),
+    languageChoice(),
     ofOwner,
   );
   main.replaceChildren(page);
-  tools.append(button("Sign out", () => void leave(post("/api/sign-out"))));
+  tools.append(button(say("Sign out"), () => void leave(post("/api/sign-out"))));
   void load();
 }

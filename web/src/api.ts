@@ -1,3 +1,4 @@
+import { say } from "./language.js";
 import { inTurn } from "./turn.js";
 
 /** The calls to the server and the shapes of its answers. */
@@ -180,7 +181,7 @@ async function call<T>(
     } catch (e) {
       if (signal?.aborted) throw e;
       tell(false);
-      throw new Error("the server does not answer");
+      throw new Error(say("the server does not answer"));
     }
     const named = response.headers.get("page-version");
     if (named !== null) {

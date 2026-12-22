@@ -1,6 +1,7 @@
 import { Card, FoundCards, Panel, ask } from "./api.js";
 import { cardFocus, cardRow } from "./card.js";
-import { button, element, tellWaiting } from "./dom.js";
+import { button, element, failed, tellWaiting } from "./dom.js";
+import { say } from "./language.js";
 import { lookOf } from "./looks.js";
 import { named, sourcesIn } from "./names.js";
 import { Scope, kept, queryOf, sourceAt } from "./router.js";
@@ -29,13 +30,13 @@ export type FoundView = {
 export function showFound(scope: Scope, frame: Frame): FoundView {
   const { main } = frame;
   const places = element("nav", "places");
-  places.ariaLabel = "Sources found";
+  places.ariaLabel = say("Sources found");
   const list = element("ol", "cards");
   // Tells how much is found, and stands apart from the button, which is no news for a screen reader.
   const end = element("p", "end");
   end.role = "status";
   const onward = element("p", "end");
-  onward.append(button("More", () => load(true)));
+  onward.append(button(say("More"), () => load(true)));
   onward.hidden = true;
   main.replaceChildren(places, list, end, onward);
   let look = lookOf(scope);
@@ -81,7 +82,7 @@ export function showFound(scope: Scope, frame: Frame): FoundView {
         show(found, following);
       } catch (e) {
         // The server has refused the search, unless it has been given up.
-        if (!signal.aborted) end.textContent = `Failed: ${(e as Error).message}`;
+        if (!signal.aborted) end.textContent = failed(e);
       }
       told();
     });
@@ -95,7 +96,7 @@ export function showFound(scope: Scope, frame: Frame): FoundView {
     });
     const more = sources.length - links.length;
     places.replaceChildren(
-      ...(links.length > 0 ? [element("h2", "", "Sources"), ...links] : []),
+      ...(links.length > 0 ? [element("h2", "", say("Sources")), ...links] : []),
       ...(more > 0 ? [element("p", "", `and ${more} more`)] : []),
     );
   }
@@ -112,12 +113,13 @@ export function showFound(scope: Scope, frame: Frame): FoundView {
     list.append(...found.cards.map(row));
     if (called) cardFocus(list.children[first])?.focus();
     onward.hidden = !found.more;
-    if (found.more) end.textContent = `The newest ${shown.length}`;
-    else if (shown.length > 0) end.textContent = `${shown.length} found`;
-    else {
-      const nothing = places.hasChildNodes() ? "No headlines found" : "Nothing found";
-      end.textContent = sought.past ? nothing : `${nothing} among the unseen entries`;
-    }
+    if (found.more) end.textContent = say("The newest {count}", { count: shown.length });
+    else if (shown.length > 0) end.textContent = say("{count} found", { count: shown.length });
+    else if (sought.past) end.textContent = places.hasChildNodes() ? say("No headlines found") : say("Nothing found");
+    else
+      end.textContent = places.hasChildNodes()
+        ? say("No headlines found among the unseen entries")
+        : say("Nothing found among the unseen entries");
     if (!following) window.scrollTo(0, top);
     top = 0;
   }
