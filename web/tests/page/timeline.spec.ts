@@ -670,3 +670,43 @@ test("the keys go by their places on the keyboard and leave a field alone", asyn
   await page.keyboard.press("j");
   await expect(field).toHaveValue("j");
 });
+
+test("the keys go from folder to folder and from tag to tag", async ({ page, reader }) => {
+  const music = reader.folder("Music");
+  const clip = reader.source("Clip", music);
+  const lecture = reader.source("Lecture");
+  reader.entries(clip, 1);
+  reader.entries(lecture, 1);
+  reader.tag(clip, "YouTube");
+  reader.tag(lecture, "Talks");
+  await page.goto(reader.url);
+  await expect(page.locator("#title")).toHaveText("All");
+
+  // The folders, "Default" first, and round again to "All".
+  await page.keyboard.press("Shift+J");
+  await expect(page).toHaveURL(`${reader.url}/folder/1`);
+  await page.keyboard.press("Shift+J");
+  await expect(page).toHaveURL(`${reader.url}/folder/${music}`);
+  await page.keyboard.press("Shift+J");
+  await expect(page).toHaveURL(`${reader.url}/`);
+  await page.keyboard.press("Shift+K");
+  await expect(page).toHaveURL(`${reader.url}/folder/${music}`);
+
+  // The tags in their order, the tag kept from folder to folder, and none past the last.
+  await page.keyboard.press("t");
+  await expect(page.locator("#title")).toHaveText("Music · Talks");
+  await page.keyboard.press("t");
+  await expect(page.locator("#title")).toHaveText("Music · YouTube");
+  await page.keyboard.press("Shift+K");
+  await expect(page.locator("#title")).toHaveText("Default · YouTube");
+  await page.keyboard.press("t");
+  await expect(page).toHaveURL(`${reader.url}/folder/1`);
+  await page.keyboard.press("Shift+T");
+  await expect(page.locator("#title")).toHaveText("Default · YouTube");
+
+  // From another page the first folder is "All".
+  await page.goto(`${reader.url}/bookmarks`);
+  await expect(page.locator("#folders a[data-folder]")).toHaveCount(3);
+  await page.keyboard.press("Shift+J");
+  await expect(page).toHaveURL(`${reader.url}/`);
+});

@@ -9,12 +9,24 @@ const KEYS: Record<string, "next" | "previous" | "open" | "bookmark"> = {
   KeyS: "bookmark",
 };
 
+/** The keys that go along the folders and the tags of the side panel, a step forward or back. */
+const PANEL: Record<string, [group: "folder" | "tag", step: 1 | -1]> = {
+  "Shift+KeyJ": ["folder", 1],
+  "Shift+KeyK": ["folder", -1],
+  KeyT: ["tag", 1],
+  "Shift+KeyT": ["tag", -1],
+};
+
 /** What "?" shows: the keys and what each of them does. */
 const HELP = [
   ["j", "The next card"],
   ["k", "The previous card"],
   ["o, Enter", "Open the article"],
   ["s", "Bookmark, or take the bookmark away"],
+  ["Shift+j", "The next folder"],
+  ["Shift+k", "The previous folder"],
+  ["t", "The next tag"],
+  ["Shift+t", "The previous tag"],
   ["?", "These keys"],
 ];
 
@@ -36,12 +48,34 @@ function keyList(): HTMLDialogElement {
 }
 
 /**
+ * The link to the next or the previous folder, "All" first, and round again
+ * past the last. From a view that is none of them the way begins at "All",
+ * or at the last folder going back.
+ */
+function toFolder(step: 1 | -1): HTMLAnchorElement | undefined {
+  const links = [...document.querySelectorAll<HTMLAnchorElement>("#folders a[data-folder]")];
+  const i = links.findIndex((a) => a.hasAttribute("aria-current"));
+  const to = i === -1 ? links.at(step === 1 ? 0 : -1) : links[(i + step + links.length) % links.length];
+  return to === links[i] ? undefined : to;
+}
+
+/** The link to the next or the previous tag. Past the last tag and before the first comes the chosen one, whose press takes it away. */
+function toTag(step: 1 | -1): HTMLAnchorElement | undefined {
+  const links = [...document.querySelectorAll<HTMLAnchorElement>("#tags a[data-tag]")];
+  const i = links.findIndex((a) => a.hasAttribute("aria-current"));
+  if (i === -1) return links.at(step === 1 ? 0 : -1);
+  return links[i + step] ?? links[i];
+}
+
+/**
  * Reads the list of cards on the screen from the keyboard. "j" brings the
  * next card to the top edge of the reading area and puts the focus on it, so
  * that the card before it passes the edge as with scrolling, and "k" brings
- * the previous one. "o" opens the article of the card in focus, "s"
- * bookmarks it or takes the bookmark away, and "?" lists the keys. The keys
- * do nothing while the reader writes in a field or the menu is open.
+ * the previous one. "o" opens the article of the card in focus, and
+ * "s" bookmarks it or takes the bookmark away. Shift with "j" and "k" goes to the
+ * next and the previous folder, and "t" with and without Shift goes along the
+ * tags, as presses on their links in the side panel do. "?" lists the keys.
+ * The keys do nothing while the reader writes in a field or the menu is open.
  */
 export function startKeys(main: HTMLElement, edge: () => number, bottom: () => number, menuOpen: () => boolean): void {
   const top = (el: Element) => el.getBoundingClientRect().top;
@@ -75,8 +109,17 @@ export function startKeys(main: HTMLElement, edge: () => number, bottom: () => n
       (help ??= keyList()).showModal();
       return;
     }
-    const action = KEYS[e.code];
-    if (!action || e.shiftKey) return;
+    const key = (e.shiftKey ? "Shift+" : "") + e.code;
+    if (key in PANEL) {
+      const [group, step] = PANEL[key];
+      const link = group === "folder" ? toFolder(step) : toTag(step);
+      if (!link) return;
+      e.preventDefault();
+      link.click();
+      return;
+    }
+    const action = KEYS[key];
+    if (!action) return;
     const cards = [...main.querySelectorAll<HTMLElement>(".cards > .card")];
     if (cards.length === 0) return;
     // The card in focus, while it is on the screen. Once the reader has scrolled it away, the screen decides where to go.
