@@ -97,7 +97,7 @@ export function showFound(scope: Scope, frame: Frame): FoundView {
     const more = sources.length - links.length;
     places.replaceChildren(
       ...(links.length > 0 ? [element("h2", "", say("Sources")), ...links] : []),
-      ...(more > 0 ? [element("p", "", `and ${more} more`)] : []),
+      ...(more > 0 ? [element("p", "", say("and {count} more", { count: more }))] : []),
     );
   }
 

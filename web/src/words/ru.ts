@@ -68,6 +68,7 @@ export const RU = {
   More: "Ещё",
   "The newest {count}": "Последние {count}",
   "{count} found": "Найдено: {count}",
+  "and {count} more": "и ещё {count}",
   "No headlines found": "Заголовков не найдено",
   "Nothing found": "Ничего не найдено",
   "No headlines found among the unseen entries": "Среди непрочитанных записей заголовков не найдено",

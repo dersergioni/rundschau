@@ -67,6 +67,7 @@ export const FR: Record<Phrase, string> = {
   More: "Plus",
   "The newest {count}": "Les {count} plus récents",
   "{count} found": "Résultats\u00a0: {count}",
+  "and {count} more": "et {count} de plus",
   "No headlines found": "Aucun titre trouvé",
   "Nothing found": "Rien trouvé",
   "No headlines found among the unseen entries": "Aucun titre trouvé parmi les entrées non lues",
