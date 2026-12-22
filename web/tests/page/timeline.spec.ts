@@ -600,3 +600,73 @@ test("a card that the top edge cuts does not pass it by becoming shorter", async
   await expect(card(page, at)).not.toHaveClass(/seen/);
   await expect.poll(async () => (await reader.unseen())[0]).toBe(at);
 });
+
+test("the keyboard reads the timeline a card at a time, and what passes the edge is seen", async ({ page, reader }) => {
+  news(reader);
+  await page.goto(reader.url);
+  await expect(card(page, "News 31")).toBeInViewport();
+  const atEdge = async (headline: string) => {
+    await expect(card(page, headline).locator(".headline")).toBeFocused();
+    expect(Math.abs(await belowBar(page, headline))).toBeLessThan(1);
+  };
+
+  // The first press goes to the reading position.
+  await page.keyboard.press("j");
+  await atEdge("News 31");
+  await page.keyboard.press("j");
+  await atEdge("News 32");
+  await expect(card(page, "News 31")).toHaveClass(/seen/);
+  await expect.poll(async () => (await reader.unseen())[0]).toBe("News 32");
+
+  // Back changes no mark.
+  await page.keyboard.press("k");
+  await atEdge("News 31");
+  await page.keyboard.press("k");
+  await atEdge("News 30");
+  await expect(page.getByRole("button", { name: "Read from here" })).toBeVisible();
+  expect((await reader.unseen())[0]).toBe("News 32");
+});
+
+test("the keyboard opens and bookmarks the card in focus", async ({ page, reader }) => {
+  news(reader);
+  await page.context().route("https://example.org/**", (route) => route.fulfill({ body: "" }));
+  await page.goto(reader.url);
+  await expect(card(page, "News 31")).toBeInViewport();
+  await page.keyboard.press("j");
+  const bookmark = card(page, "News 31").getByRole("button", { name: "Bookmark" });
+  await page.keyboard.press("s");
+  await expect(bookmark).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("s");
+  await expect(bookmark).toHaveAttribute("aria-pressed", "false");
+
+  const popup = page.waitForEvent("popup");
+  await page.keyboard.press("o");
+  expect((await popup).url()).toBe("https://example.org/31");
+  await expect(page.locator(".card.opened .headline")).toHaveText(["News 31"]);
+});
+
+test("the keys go by their places on the keyboard and leave a field alone", async ({ page, reader }) => {
+  news(reader);
+  await page.goto(reader.url);
+  await expect(card(page, "News 31")).toBeInViewport();
+  // "j" with a Russian layout.
+  await page.evaluate(() =>
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyJ", key: "о", bubbles: true })),
+  );
+  await expect(card(page, "News 31").locator(".headline")).toBeFocused();
+
+  // "?" lists the keys, and they rest while the list is open.
+  await page.keyboard.press("?");
+  const keys = page.getByRole("dialog", { name: "Keys" });
+  await expect(keys).toContainText("The next card");
+  await page.keyboard.press("j");
+  await page.keyboard.press("Escape");
+  await expect(keys).toBeHidden();
+  await expect(card(page, "News 31").locator(".headline")).toBeFocused();
+  await expect(card(page, "News 31")).not.toHaveClass(/seen/);
+
+  const field = page.getByRole("textbox", { name: "Headline or source" });
+  await field.focus();
+  await page.keyboard.press("j");
+  await expect(field).toHaveValue("j");
+});

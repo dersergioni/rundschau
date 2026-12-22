@@ -4,6 +4,7 @@ import { showBookmarks } from "./bookmarks.js";
 import { element } from "./dom.js";
 import { startFolders } from "./folders.js";
 import { FoundView, showFound } from "./found.js";
+import { startKeys } from "./keys.js";
 import { keepLooksOf, startLooks } from "./looks.js";
 import { startPanel } from "./panel.js";
 import { ALL, Route, start, timelineAt } from "./router.js";
@@ -103,6 +104,7 @@ export function startShell(): void {
     if (el.matches(":focus-visible") && (box.top < edge() || box.bottom > bottom()))
       el.scrollIntoView({ block: "nearest" });
   });
+  startKeys(main, edge, bottom, isOpen);
   startPanel(part("panel-button") as HTMLButtonElement);
   const looks = startLooks(part("looks"), () => (timeline ?? found)?.relook());
   // The words that the reader types stand in the address, so that a search is come back to.

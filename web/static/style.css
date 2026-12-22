@@ -1078,6 +1078,46 @@ select {
   overflow-wrap: anywhere;
 }
 
+/* The list of the keys, over the page. */
+.keys {
+  padding: 24px;
+  color: var(--ink);
+  background: var(--bg);
+  border: 0;
+  border-radius: 8px;
+  box-shadow: 0 8px 32px rgb(0 0 0 / 30%);
+}
+
+.keys::backdrop {
+  background: rgb(0 0 0 / 40%);
+}
+
+.keys h2 {
+  margin: 0 0 16px;
+  font-size: inherit;
+}
+
+.keys dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 24px;
+  margin: 0 0 24px;
+  font-size: 14px;
+}
+
+.keys dt {
+  font-weight: 700;
+}
+
+.keys dd {
+  margin: 0;
+}
+
+/* The frame of the focus keeps to the headline and leaves the line under it clear. */
+.headline:focus-visible {
+  outline-offset: 0;
+}
+
 .meta {
   margin: 0;
   font-size: 13px;
