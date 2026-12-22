@@ -1,5 +1,6 @@
-//! The sources of a reader with their folders and tags, and the OPML file in
-//! which they leave and come in.
+//! The sources of a reader with their folders and tags, the OPML file in
+//! which they leave and come in, and what the timelines hide: the Shorts of
+//! YouTube and the hide rules.
 
 use axum::Json;
 use axum::body::Bytes;
@@ -12,8 +13,8 @@ use super::{Done, Error, Reply, Shared, bad, checked_name};
 use crate::fetch::Fetched;
 use crate::find::{self, Found};
 use crate::http::web_link;
-use crate::store::{Added, Folder, PanelSource, Session, Source, Validators};
-use crate::{NAME_CHARS, fetch, now, opml};
+use crate::store::{Added, Folder, HideRule, PanelSource, Session, Source, Validators};
+use crate::{NAME_CHARS, fetch, now, opml, words};
 
 #[derive(Serialize)]
 pub struct Sources {
@@ -21,6 +22,7 @@ pub struct Sources {
     sources: Vec<Source>,
     /// Whether the timelines show the Shorts of YouTube.
     shorts: bool,
+    hide_rules: Vec<HideRule>,
     /// When a feed of the reader's sources was last fetched, and when the
     /// database was last copied: null when that has not happened yet.
     fetched_at: Option<i64>,
@@ -36,6 +38,7 @@ pub async fn sources(State(app): Shared, me: Session) -> Reply<Sources> {
                 folders: store.folders(me.reader)?,
                 sources: store.sources(me.reader)?,
                 shorts: store.shorts_shown(me.reader)?,
+                hide_rules: store.hide_rules(me.reader)?,
                 fetched_at: store.fetched_at(me.reader)?,
                 backup_at,
             })
@@ -172,6 +175,32 @@ pub struct Shorts {
 pub async fn show_shorts(State(app): Shared, me: Session, Json(to): Json<Shorts>) -> Done {
     app.store
         .run(move |store| store.show_shorts(me.reader, to.shown))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct NewHideRule {
+    words: String,
+}
+
+pub async fn add_hide_rule(State(app): Shared, me: Session, Json(new): Json<NewHideRule>) -> Done {
+    let words = new.words.trim().to_string();
+    if words.chars().count() > NAME_CHARS {
+        return Err(bad(format!(
+            "a hide rule has at most {NAME_CHARS} characters"
+        )));
+    }
+    let query = words::hidden(&words).ok_or_else(|| bad("a hide rule needs a word"))?;
+    app.store
+        .run(move |store| store.add_hide_rule(me.reader, &words, &query))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn remove_hide_rule(State(app): Shared, me: Session, Path(id): Path<i64>) -> Done {
+    app.store
+        .run(move |store| store.remove_hide_rule(me.reader, id))
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -452,6 +481,40 @@ mod tests {
         let answer = call(Method::PUT, format!("{api}/api/shorts"), shown).await;
         assert_eq!(answer.status, 204);
         assert_eq!(shorts().await, true);
+    }
+
+    #[tokio::test]
+    async fn a_hide_rule_is_made_and_removed() {
+        let api = server().await;
+        let rules = || async {
+            call(Method::GET, format!("{api}/api/sources"), Value::Null)
+                .await
+                .json["hide_rules"]
+                .clone()
+        };
+        let add = |words: &str| {
+            let body = json!({ "words": words });
+            call(Method::POST, format!("{api}/api/hide-rules"), body)
+        };
+        assert_eq!(add(" Wahlen ").await.status, 204);
+        assert_eq!(rules().await, json!([{ "id": 1, "words": "Wahlen" }]));
+        refused(add(" «» ").await, 400, "a hide rule needs a word");
+        refused(
+            add(&"a".repeat(101)).await,
+            400,
+            "a hide rule has at most 100 characters",
+        );
+
+        let remove = |id: i64| {
+            call(
+                Method::DELETE,
+                format!("{api}/api/hide-rules/{id}"),
+                Value::Null,
+            )
+        };
+        assert_eq!(remove(1).await.status, 204);
+        assert_eq!(remove(1).await.status, 404);
+        assert_eq!(rules().await, json!([]));
     }
 
     #[tokio::test]

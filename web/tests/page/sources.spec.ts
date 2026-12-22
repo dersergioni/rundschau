@@ -132,6 +132,22 @@ test("the Shorts of YouTube come into the timeline when the reader shows them", 
   await expect(page.locator(".card .headline")).toHaveText(["News 1", "Channel 1", "Channel 2"]);
 });
 
+test("a hide rule keeps the entries with its words out of the timeline until it is removed", async ({
+  page,
+  reader,
+}) => {
+  reader.entries(reader.source("News"), 1);
+  reader.entries(reader.source("Sport"), 2);
+  await page.goto(`${reader.url}/sources`);
+  await page.getByLabel("Words of a new hide rule").fill("SPORT");
+  await button(page, "Hide").click();
+  await expect(page.locator(".rules li")).toHaveText(["SPORTRemove"]);
+  expect(await reader.unseen()).toEqual(["News 1"]);
+  await button(page, "Remove the rule SPORT").click();
+  await expect(page.locator(".rules li")).toHaveCount(0);
+  expect(await reader.unseen()).toEqual(["Sport 1", "News 1", "Sport 2"]);
+});
+
 test("a source that the reader picks gets a new title and a new folder", async ({ page, reader }) => {
   reader.folder("Photo");
   reader.source("News");
@@ -281,7 +297,7 @@ test("the reader chooses among the feeds that the server finds at a site", async
   feeds.pop();
   await address.fill("example.org/nothing");
   await button(page, "Find feeds").click();
-  await expect(page.locator(".sources .note")).toHaveText(
+  await expect(page.locator(".sources > .note")).toHaveText(
     "No feed found at this address. If the site links one as RSS or Atom, give the address of that link.",
   );
   await expect(address).toHaveValue("example.org/nothing");
@@ -334,7 +350,7 @@ test("an address that is refused stays in its field", async ({ page, reader }) =
   // The server asks only public addresses, and this one is the reader's own.
   await address.fill(`${reader.url}/feed`);
   await button(page, "Find feeds").click();
-  await expect(page.locator(".sources .note")).toContainText("Failed: ");
+  await expect(page.locator(".sources > .note")).toContainText("Failed: ");
   await expect(address).toHaveValue(`${reader.url}/feed`);
   await expect(button(page, "Find feeds")).toBeEnabled();
 });

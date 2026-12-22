@@ -8,6 +8,7 @@ rundschau, German for a review of the news, shows the entries of your RSS and At
 - Each article once, whichever of your sources brings it.
 - Folders and tags, each with the number of its unseen entries. A folder unfolds into its sources, and each source has a timeline of its own.
 - A search as you type, which finds sources by their names and headlines by their words, in any form of the word in English, German and Russian.
+- Hide rules, which keep the headlines with the words that you give out of the timelines.
 - Bookmarks, and the articles you have opened shown fainter.
 - A compact list or tiles with pictures, a light and a dark theme, on a computer, a tablet and a phone. On a phone the buttons lie at the lower edge, under the thumb.
 - Reading from the keyboard: j and k from card to card, and ? for the other keys.
@@ -80,7 +81,7 @@ npm test --prefix web
 
 - `build.rs`: compiles the page and lists its files for the server, and names the version and the commit.
 - `src/main.rs`: the start of the server, its settings from the environment, and the commands `link` and `version`.
-- `src/store.rs`, `src/store/`: the database. `store.rs` opens the file, runs the migrations and keeps the store on a thread of its own. Its modules: `timeline.rs` every rule about what a timeline holds, with the bookmarks and the search, `folders.rs` the folders, `sources.rs` the sources with their tags, `feeds.rs` the fetches of the feeds, the entries that they bring and their pictures, and `readers.rs` the readers with their sessions and invitations.
+- `src/store.rs`, `src/store/`: the database. `store.rs` opens the file, runs the migrations and keeps the store on a thread of its own. Its modules: `timeline.rs` every rule about what a timeline holds, with the bookmarks and the search, `folders.rs` the folders, `hide_rules.rs` the hide rules, `sources.rs` the sources with their tags, `feeds.rs` the fetches of the feeds, the entries that they bring and their pictures, and `readers.rs` the readers with their sessions and invitations.
 - `src/fetch.rs`: the fetcher.
 - `src/http.rs`: the HTTP client, which asks only hosts of the public internet.
 - `src/find.rs`: the finder of the feeds of a site.
@@ -91,7 +92,7 @@ npm test --prefix web
 - `src/backup.rs`: the copies of the database, one a day and one before a change of the schema.
 - `src/sign_in.rs`: the hashes of passwords and tokens, and the count of tries.
 - `src/address.rs`: the public address of the server.
-- `src/api.rs`, `src/api/`: the HTTP interface. `api.rs` holds every route, the check that a request comes from the server's own page, and the errors that the page sees. Its modules: `timeline.rs` the timelines with the pictures of their entries, the search and the bookmarks, `sources.rs` the sources with their folders and tags and the OPML file, `account.rs` the sign-in, the account and the readers, and `page.rs` the files of the page.
+- `src/api.rs`, `src/api/`: the HTTP interface. `api.rs` holds every route, the check that a request comes from the server's own page, and the errors that the page sees. Its modules: `timeline.rs` the timelines with the pictures of their entries, the search and the bookmarks, `sources.rs` the sources with their folders and tags, the OPML file and what the timelines hide, `account.rs` the sign-in, the account and the readers, and `page.rs` the files of the page.
 - `migrations/`: the schema and its later changes, as numbered steps that run when the server starts.
 - `vendor/feed-rs`: feed-rs 3.1.0 with the changes to its code that `vendor/feed-rs.patch` shows, without the files that its tests read.
 - `web/src`: the page. `main.ts` starts it, `shell.ts` draws what every view shares, `folders.ts` the column of folders, `tags.ts` the tags under it, `unseen.ts` the numbers of unseen entries beside both, `panel.ts` narrows the side panel, `router.ts` gives each view its address, `door.ts` shows the sign-in and the page of an invitation, `account.ts` the account, `sources.ts` the sources, `bookmarks.ts` the bookmarks, `search.ts` the field that searches a timeline, `found.ts` what it finds, `names.ts` finds sources by their names, `card.ts` the row of an entry, `looks.ts` the looks of the timelines, `theme.ts` the colour theme, `time.ts` the times of the entries, `timeline/model.ts` holds the rules of a timeline and `timeline/view.ts` shows it. `api.ts` makes the calls to the server, and `turn.ts` keeps those about the marks of entries in order.

@@ -91,10 +91,14 @@ export type Sources = {
   sources: Source[];
   /** Whether the timelines show the Shorts of YouTube. */
   shorts: boolean;
+  hide_rules: HideRule[];
   /** When a feed of the reader's sources was last fetched, and when the database was last copied: Unix seconds, null before the first time. */
   fetched_at: number | null;
   backup_at: number | null;
 };
+
+/** A rule that hides the unseen entries whose headlines have its words. */
+export type HideRule = { id: number; words: string };
 
 /** A device on which the reader is signed in. */
 export type Device = { id: number; device: string; created_at: number; used_at: number; current: boolean };

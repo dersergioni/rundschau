@@ -315,6 +315,7 @@ impl Store {
             "invitation",
             "bookmark",
             "opened",
+            "hide_rule",
             "timeline",
             "source",
             "folder",
@@ -635,6 +636,8 @@ mod tests {
         s.mark_opened(GUEST, id(&s, "a4")).unwrap();
         s.sign_in(GUEST, "token", "Safari on Mac", later).unwrap();
         s.tag_source(GUEST, 2, "Video", true).unwrap();
+        let rule = crate::words::hidden("a4").unwrap();
+        s.add_hide_rule(GUEST, "a4", &rule).unwrap();
 
         assert!(matches!(s.remove_reader(ME), Err(Error::OwnerStays)));
         s.remove_reader(GUEST).unwrap();
@@ -644,6 +647,7 @@ mod tests {
             "invitation",
             "bookmark",
             "opened",
+            "hide_rule",
             "timeline",
             "source",
             "folder",

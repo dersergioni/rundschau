@@ -53,7 +53,8 @@ function report(r: Imported): string {
  * changed in the side panel, and the function that this one gives back takes
  * the changed folders into the list. The sources leave as an OPML file, the
  * file in which feed readers pass on their sources, and come in from one.
- * The Shorts of YouTube are shown in the timelines or hidden from them.
+ * The Shorts of YouTube are shown in the timelines or hidden from them, and
+ * hide rules keep out the entries with the words that they name.
  */
 export function showSources(frame: Frame): () => Promise<void> {
   const { main, signal } = frame;
@@ -61,6 +62,8 @@ export function showSources(frame: Frame): () => Promise<void> {
   const note = outcome("note");
   // Why a change of the picked source failed.
   const pickedNote = outcome("note");
+  // Why a change of what the timelines hide failed.
+  const hiddenNote = outcome("note");
   // What the last import brought.
   const told = outcome("told");
   // Tells that the server does its work.
@@ -82,7 +85,7 @@ export function showSources(frame: Frame): () => Promise<void> {
   // How the reader left the list, until it is drawn so.
   let before: ReturnType<typeof kept> | null = kept();
 
-  let listed: Sources = { folders: [], sources: [], shorts: false, fetched_at: null, backup_at: null };
+  let listed: Sources = { folders: [], sources: [], shorts: false, hide_rules: [], fetched_at: null, backup_at: null };
   // The source that shows its title as a field, with its folder and the button that removes it.
   let picked: number | null = null;
   // Whether the reader is asked to confirm that the picked source goes.
@@ -187,9 +190,45 @@ export function showSources(frame: Frame): () => Promise<void> {
 
   // Whether the timelines show the Shorts of YouTube, and the button that changes it.
   const shortsState = element("span");
-  const shortsButton = button("", () => void act(put("/api/shorts", { shown: !listed.shorts })));
+  const shortsButton = button("", () => void act(put("/api/shorts", { shown: !listed.shorts }), hiddenNote));
   const shorts = element("div", "exchange");
   shorts.append(shortsState, shortsButton);
+  // The hide rules, each with the button that removes it.
+  const rules = element("ul", "rules");
+
+  /** What the timelines hide: the Shorts of YouTube, and the hide rules with the field of a new one. */
+  function hidden(): HTMLElement {
+    const block = element("div", "hide-rules");
+    const field = exactField(say("Words in a headline"));
+    field.required = true;
+    field.maxLength = 100;
+    field.setAttribute("aria-label", say("Words of a new hide rule"));
+    const form = element("form", "add");
+    form.append(field, element("button", "main", say("Hide")));
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      if (await act(post("/api/hide-rules", { words: field.value }), hiddenNote)) field.value = "";
+    };
+    const hint = element(
+      "p",
+      "hint",
+      say("An entry whose headline has every word of a rule, in any form, stays out of the timelines."),
+    );
+    block.append(element("h2", "heading", say("Hidden entries")), shorts, hint, form, hiddenNote, rules);
+    return block;
+  }
+
+  function drawRules(): void {
+    rules.replaceChildren(
+      ...listed.hide_rules.map((rule) => {
+        const li = element("li", "named");
+        const drop = button(say("Remove"), () => void act(remove(`/api/hide-rules/${rule.id}`), hiddenNote));
+        drop.ariaLabel = say("Remove the rule {words}", { words: rule.words });
+        li.append(element("span", "", rule.words), drop);
+        return li;
+      }),
+    );
+  }
 
   function exchange(): HTMLElement {
     const row = element("div", "exchange");
@@ -440,6 +479,7 @@ export function showSources(frame: Frame): () => Promise<void> {
     const { folders, fetched_at, backup_at } = listed;
     shortsState.textContent = listed.shorts ? say("YouTube Shorts are shown") : say("YouTube Shorts are hidden");
     shortsButton.textContent = listed.shorts ? say("Hide") : say("Show");
+    drawRules();
     const at = (time: number | null) => (time === null ? say("not yet") : when(time));
     health.textContent = say("Last round of fetching: {fetched}. Last backup: {backup}.", {
       fetched: at(fetched_at),
@@ -497,7 +537,7 @@ export function showSources(frame: Frame): () => Promise<void> {
   const page = element("div", "sources");
   page.append(element("h2", "heading", say("Add a source")), addForm(), note, found);
   words.value = before.sifted?.words ?? "";
-  page.append(headed(say("Your sources"), left), siftForm(), list, shorts, exchange(), told, health);
+  page.append(headed(say("Your sources"), left), siftForm(), list, hidden(), exchange(), told, health);
   main.replaceChildren(page);
   void load();
   return load;

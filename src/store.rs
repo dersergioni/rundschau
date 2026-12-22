@@ -1,9 +1,11 @@
 //! The SQLite file: how it is opened and migrated, the thread that the
 //! store runs on, and the errors of the store. The modules below hold the
-//! feeds, the folders, the readers, the sources and the timelines.
+//! feeds, the folders, the hide rules, the readers, the sources and the
+//! timelines.
 
 mod feeds;
 mod folders;
+mod hide_rules;
 mod readers;
 mod sources;
 mod timeline;
@@ -19,6 +21,7 @@ use feeds::INDEX_HEADLINE;
 
 pub use feeds::{DueFeed, Picture, Validators};
 pub use folders::Folder;
+pub use hide_rules::HideRule;
 pub use readers::{Account, Invited, SESSION_LASTS, Session, name_key};
 pub use sources::{Added, PanelSource, Source};
 pub use timeline::{Bookmark, Card, UnseenCounts, View};
@@ -27,6 +30,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/001_schema.sql"),
     include_str!("../migrations/002_whole_words.sql"),
     include_str!("../migrations/003_opened.sql"),
+    include_str!("../migrations/004_hide_rules.sql"),
 ];
 
 /// The version of the schema that this program writes, kept in the file as
@@ -168,6 +172,7 @@ impl Store {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         migrate(&mut conn)?;
         index_headlines(&mut conn)?;
+        hide_rules::write_queries(&mut conn)?;
         Store::from_connection(conn)
     }
 
@@ -502,7 +507,7 @@ mod tests {
         let sought = words::sought("безопаснос").unwrap();
         let found = |s: &Store| s.search(ME, ALL, &sought, true, None).unwrap().0.len();
         assert_eq!(found(&s), 0);
-        let first = "DROP TABLE opened; PRAGMA user_version = 1;";
+        let first = "DROP TABLE opened; DROP TABLE hide_rule; PRAGMA user_version = 1;";
         s.conn.execute_batch(first).unwrap();
 
         migrate(&mut s.conn).unwrap();

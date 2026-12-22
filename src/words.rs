@@ -33,11 +33,22 @@ pub fn of_headline(headline: &str) -> String {
 /// under way, until something follows it, and is also asked as `"word" *`,
 /// which finds every word that begins so. Nothing when no word was typed.
 pub fn sought(typed: &str) -> Option<String> {
+    query(typed, typed.ends_with(char::is_alphanumeric))
+}
+
+/// The FTS5 query of a hide rule: the headlines that have every word of the
+/// rule, in any of its forms. Nothing when the rule has no word.
+pub fn hidden(rule: &str) -> Option<String> {
+    query(rule, false)
+}
+
+/// The FTS5 query for the headlines with every word of `typed`, the last one
+/// also by its beginning when it is `under_way`.
+fn query(typed: &str, under_way: bool) -> Option<String> {
     let words: Vec<String> = words_of(typed).take(SOUGHT).collect();
     if words.is_empty() {
         return None;
     }
-    let under_way = typed.ends_with(char::is_alphanumeric);
     let mut parts = Vec::new();
     for (n, word) in words.iter().enumerate() {
         let mut asked: Vec<String> = stems_of(word)
@@ -134,5 +145,11 @@ mod tests {
             sought(&"a ".repeat(40)).unwrap().matches("AND").count(),
             SOUGHT - 1
         );
+    }
+
+    #[test]
+    fn a_hide_rule_asks_for_whole_words() {
+        assert_eq!(hidden("Wahlen Bund"), sought("Wahlen Bund "));
+        assert_eq!(hidden(" «» "), None);
     }
 }

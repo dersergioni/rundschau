@@ -57,6 +57,8 @@ pub fn router(app: Arc<App>) -> Router {
         )
         .route("/api/sources/{id}/tags", put(sources::tag_source))
         .route("/api/shorts", put(sources::show_shorts))
+        .route("/api/hide-rules", post(sources::add_hide_rule))
+        .route("/api/hide-rules/{id}", delete(sources::remove_hide_rule))
         .route("/api/opml", get(sources::export).post(sources::import))
         .route("/api/panel", get(sources::panel))
         .route("/api/folders", post(sources::add_folder))

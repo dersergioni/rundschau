@@ -110,10 +110,13 @@ const IN_VIEW: &str = "AND (:folder IS NULL OR s.folder_id = :folder)
     AND (:tag IS NULL OR EXISTS (SELECT 1 FROM source_tag WHERE source_id = s.id AND tag = :tag))
     AND (:source IS NULL OR s.id = :source)";
 
-/// Whether the entry `e` is hidden from the reader `r`: a Short of YouTube
-/// while the reader hides the Shorts.
-const HIDDEN_BY_SETTINGS: &str =
-    "(COALESCE(e.link, '') LIKE 'https://www.youtube.com/shorts/%' AND NOT r.shorts)";
+/// Whether the entry `e` is a Short of YouTube.
+const SHORT: &str = "COALESCE(e.link, '') LIKE 'https://www.youtube.com/shorts/%'";
+
+/// Whether a hide rule of the reader `r` finds the headline of the entry `e`.
+const HIDDEN_BY_RULE: &str = "EXISTS (SELECT 1 FROM hide_rule h
+    WHERE h.reader_id = r.id
+      AND EXISTS (SELECT 1 FROM headline_index WHERE headline_index MATCH h.query AND rowid = e.id))";
 
 /// The mark in `timeline.hidden` of an article that another source of the
 /// reader brought before. The settings leave it as it is.
@@ -151,10 +154,21 @@ fn found_twin() -> String {
     )
 }
 
+/// Whether the row `t` of the timeline of the reader `r`, with the entry `e`,
+/// is hidden by the settings: a Short of YouTube while the reader hides the
+/// Shorts, or an unseen entry that a hide rule finds. A seen entry stays in
+/// sight.
+pub(super) fn hidden_by_settings() -> String {
+    format!("(({SHORT} AND NOT r.shorts) OR (t.seen IS NULL AND {HIDDEN_BY_RULE}))")
+}
+
 /// How the entry `e` comes into the timeline of the reader `r`: as a copy when
 /// another source has brought its article, else as the settings have it.
 fn hidden_on_arrival() -> String {
-    format!("CASE WHEN EXISTS (SELECT 1 {TWINS}) THEN {COPY} ELSE {HIDDEN_BY_SETTINGS} END")
+    format!(
+        "CASE WHEN EXISTS (SELECT 1 {TWINS}) THEN {COPY}
+         ELSE (({SHORT} AND NOT r.shorts) OR {HIDDEN_BY_RULE}) END"
+    )
 }
 
 /// The cards of a view. `which` adds which of them, and in what order.
@@ -365,7 +379,8 @@ impl Store {
     }
 
     /// Shows the Shorts of YouTube in the reader's timelines, or hides them.
-    /// Their seen marks stay as they are.
+    /// Their seen marks stay as they are, and a hide rule keeps hiding the
+    /// unseen ones that it finds.
     pub fn show_shorts(&mut self, reader: i64, shown: bool) -> Result<()> {
         let tx = self.conn.transaction()?;
         tx.execute(
@@ -373,14 +388,15 @@ impl Store {
             params![reader, shown],
         )?;
         count_change(&tx, reader)?;
+        let hidden = hidden_by_settings();
         tx.execute(
             &format!(
                 "UPDATE timeline SET hidden = wanted.hidden
-                 FROM (SELECT t.entry_id, {HIDDEN_BY_SETTINGS} AS hidden
+                 FROM (SELECT t.entry_id, {hidden} AS hidden
                        FROM timeline t
                        JOIN entry e ON e.id = t.entry_id
                        JOIN reader r ON r.id = t.reader_id
-                       WHERE t.reader_id = :reader AND t.hidden <> {COPY}) wanted
+                       WHERE t.reader_id = :reader AND t.hidden <> {COPY} AND {SHORT}) wanted
                  WHERE timeline.reader_id = :reader
                    AND timeline.entry_id = wanted.entry_id
                    AND timeline.hidden <> wanted.hidden"
@@ -730,10 +746,11 @@ pub(super) fn drop_unseen_of_removed(tx: &Transaction, reader: i64) -> Result<()
         // An unseen copy becomes the entry that shows its article when the
         // timeline holds no other entry of it except later copies. It then
         // takes the mark that the settings give it.
+        let hidden = hidden_by_settings();
         tx.execute(
             &format!(
                 "UPDATE timeline SET hidden = wanted.hidden
-                 FROM (SELECT t.entry_id, {HIDDEN_BY_SETTINGS} AS hidden
+                 FROM (SELECT t.entry_id, {hidden} AS hidden
                        FROM timeline t
                        JOIN entry e ON e.id = t.entry_id
                        JOIN reader r ON r.id = t.reader_id

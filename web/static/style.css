@@ -1700,7 +1700,21 @@ select {
   text-decoration: none;
 }
 
+/* Under the line of the Shorts, what a hide rule does, the field of a new one, and the rules. */
+.hide-rules .hint {
+  margin-top: 12px;
+}
+
+.hide-rules .add {
+  margin-top: 8px;
+}
+
+.hide-rules ul {
+  margin-top: 8px;
+}
+
 .health,
+.hint,
 .told {
   margin: 0;
   font-size: 13px;
