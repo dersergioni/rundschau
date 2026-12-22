@@ -1,7 +1,7 @@
 import { Account, Device, Invitation, Person, ask, post, put, remove } from "./api.js";
 import { button, element, failed, listRow, outcome, redraw } from "./dom.js";
 import { field, form, newPassword } from "./door.js";
-import { LANGUAGES, Language, choose, language, say, sayIfKnown } from "./language.js";
+import { say, sayIfKnown } from "./language.js";
 import type { Frame } from "./shell.js";
 import { when } from "./time.js";
 
@@ -11,25 +11,9 @@ function deviceName(name: string): string {
   return browser ? say("{browser} on {system}", { browser: sayIfKnown(browser), system }) : sayIfKnown(name);
 }
 
-/** The languages of the interface, each by its own name. The choice holds for this device. */
-function languageChoice(): HTMLSelectElement {
-  const choice = element("select");
-  choice.setAttribute("aria-label", say("Language"));
-  for (const [code, name] of Object.entries(LANGUAGES)) {
-    const option = element("option", "", name);
-    option.value = code;
-    option.lang = code;
-    option.selected = code === language;
-    choice.append(option);
-  }
-  choice.onchange = () => choose(choice.value as Language);
-  return choice;
-}
-
 /**
- * Shows the account of the reader: the password, the devices that are signed
- * in and the language. The owner also sees the readers, invites a new one and
- * removes one.
+ * Shows the account of the reader: the password, and the devices that are
+ * signed in. The owner also sees the readers, invites a new one and removes one.
  */
 export function showAccount(frame: Frame): void {
   const { main, tools, signal } = frame;
@@ -213,8 +197,6 @@ export function showAccount(frame: Frame): void {
     element("h2", "heading", say("Devices")),
     devices,
     everywhere,
-    element("h2", "heading", say("Language")),
-    languageChoice(),
     ofOwner,
   );
   main.replaceChildren(page);

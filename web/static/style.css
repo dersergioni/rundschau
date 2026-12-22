@@ -583,6 +583,42 @@ select {
   display: inline;
 }
 
+/* The flag of a language: of the interface beside the theme, and of each in the list that it opens. */
+:is(#language, #languages) .flag {
+  width: 18px;
+  height: 12px;
+  stroke: none;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+/* The list of the languages, over the page above their flag. */
+#languages {
+  inset: auto;
+  margin: 0;
+  padding: 6px;
+  color: var(--ink);
+  background: var(--bg);
+  /* The line keeps it apart from a dark page, where the shadow is lost. */
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 8px 32px rgb(0 0 0 / 30%);
+}
+
+#languages button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 0 10px;
+  font-weight: 400;
+  color: var(--ink);
+}
+
+#languages [aria-current] {
+  font-weight: 700;
+}
+
 #view {
   max-width: var(--column);
   margin-inline: auto;

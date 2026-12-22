@@ -2,6 +2,7 @@ import { showAccount } from "./account.js";
 import { Panel, ask, renewPage } from "./api.js";
 import { showBookmarks } from "./bookmarks.js";
 import { element } from "./dom.js";
+import { startFlags } from "./flags.js";
 import { startFolders } from "./folders.js";
 import { FoundView, showFound } from "./found.js";
 import { startKeys } from "./keys.js";
@@ -47,6 +48,7 @@ export function startShell(): void {
   // The page ends above the bar at the lower edge of a narrow screen, however many lines the bar takes.
   new ResizeObserver(() => document.documentElement.style.setProperty("--bar", `${bar.offsetHeight}px`)).observe(bar);
   startTheme(part("theme") as HTMLButtonElement);
+  startFlags(part("language") as HTMLButtonElement, part("languages"));
 
   let { folders, sources, tags }: Panel = { folders: [], sources: [], tags: [] };
   // Settled when the server has told them for the first time.

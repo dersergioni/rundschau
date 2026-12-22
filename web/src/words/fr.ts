@@ -34,6 +34,7 @@ export const FR: Record<Phrase, string> = {
   "No such page": "Cette page n'existe pas",
   "The server does not answer": "Le serveur ne répond pas",
   "Waiting for the server": "En attente du serveur",
+  "Language: {name}": "Langue\u00a0: {name}",
   Version: "Version",
   "Failed: {why}": "Échec\u00a0: {why}",
 

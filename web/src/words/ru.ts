@@ -35,6 +35,7 @@ export const RU = {
   "No such page": "Такой страницы нет",
   "The server does not answer": "Сервер не отвечает",
   "Waiting for the server": "Ждём ответа сервера",
+  "Language: {name}": "Язык: {name}",
   Version: "Версия",
   "Failed: {why}": "Не удалось: {why}",
 

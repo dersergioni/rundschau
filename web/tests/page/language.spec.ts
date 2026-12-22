@@ -26,12 +26,14 @@ test.describe("in a browser that asks for Russian", () => {
   });
 });
 
-test("the language chosen on the account page holds on this device", async ({ page, reader }) => {
-  await page.goto(`${reader.url}/account`);
-  await page.getByRole("combobox", { name: "Language" }).selectOption("de");
-  await expect(page.getByRole("heading", { name: "Sprache" })).toBeVisible();
-  await expect(page.locator("html")).toHaveAttribute("lang", "de");
+test("the language chosen by its flag holds on this device", async ({ page, reader }) => {
   await page.goto(reader.url);
+  await page.getByRole("button", { name: "Language: English" }).click();
+  await page.getByRole("button", { name: "Deutsch" }).click();
+  await expect(page.getByRole("button", { name: "Sprache: Deutsch" })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("lang", "de");
+  await expect(page.locator("#title")).toHaveText("Alle");
+  await page.reload();
   await expect(page.locator("#title")).toHaveText("Alle");
 
   const other = await reader.device({ locale: "en-GB" });

@@ -103,6 +103,7 @@ export function startKeys(main: HTMLElement, edge: () => number, bottom: () => n
 
   document.addEventListener("keydown", (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || menuOpen() || help?.open) return;
+    if (document.querySelector(":popover-open")) return;
     if (e.target instanceof Element && e.target.closest("input, textarea, select, [contenteditable]")) return;
     // "?" by its sign, and by its place in a layout that has another sign there.
     if (e.key === "?" || (e.code === "Slash" && e.shiftKey)) {
