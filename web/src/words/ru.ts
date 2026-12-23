@@ -76,6 +76,8 @@ export const RU = {
 
   // The sources.
   "Your sources": "Ваши источники",
+  "In All": "Во «Все»",
+  "Show {folder} in All": "Показывать {folder} во «Все»",
   "{shown} of {all}": "{shown} из {all}",
   "Site or YouTube channel address": "Адрес сайта или канала YouTube",
   "Find feeds": "Найти ленты",

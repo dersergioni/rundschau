@@ -167,12 +167,13 @@ fn checked_tag(typed: &str) -> Result<String, Error> {
     Ok(tag)
 }
 
+/// Whether something is shown or hidden.
 #[derive(Deserialize)]
-pub struct Shorts {
+pub struct Shown {
     shown: bool,
 }
 
-pub async fn show_shorts(State(app): Shared, me: Session, Json(to): Json<Shorts>) -> Done {
+pub async fn show_shorts(State(app): Shared, me: Session, Json(to): Json<Shown>) -> Done {
     app.store
         .run(move |store| store.show_shorts(me.reader, to.shown))
         .await?;
@@ -346,6 +347,18 @@ pub async fn rename_folder(
 pub async fn remove_folder(State(app): Shared, me: Session, Path(id): Path<i64>) -> Done {
     app.store
         .run(move |store| store.remove_folder(me.reader, id))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn show_in_common(
+    State(app): Shared,
+    me: Session,
+    Path(id): Path<i64>,
+    Json(to): Json<Shown>,
+) -> Done {
+    app.store
+        .run(move |store| store.show_in_common(me.reader, id, to.shown))
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -696,8 +709,28 @@ mod tests {
         let panel = call(Method::GET, format!("{api}/api/panel"), Value::Null).await;
         assert_eq!(
             panel.json["folders"],
-            json!([{ "id": 1, "name": "Default", "is_default": true }])
+            json!([{ "id": 1, "name": "Default", "is_default": true, "in_common": true }])
         );
+    }
+
+    #[tokio::test]
+    async fn a_folder_is_kept_out_of_the_common_timeline_and_shown_in_it_again() {
+        let api = server().await;
+        let shown = |id: i64, shown: bool| {
+            let body = json!({ "shown": shown });
+            call(Method::PUT, format!("{api}/api/folders/{id}/common"), body)
+        };
+        let in_common = || async {
+            call(Method::GET, format!("{api}/api/panel"), Value::Null)
+                .await
+                .json["folders"][0]["in_common"]
+                .clone()
+        };
+        assert_eq!(shown(1, false).await.status, 204);
+        assert_eq!(in_common().await, false);
+        assert_eq!(shown(1, true).await.status, 204);
+        assert_eq!(in_common().await, true);
+        refused(shown(9, false).await, 404, "not found");
     }
 
     #[tokio::test]

@@ -31,6 +31,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/002_whole_words.sql"),
     include_str!("../migrations/003_opened.sql"),
     include_str!("../migrations/004_hide_rules.sql"),
+    include_str!("../migrations/005_folder_in_common.sql"),
 ];
 
 /// The version of the schema that this program writes, kept in the file as
@@ -507,7 +508,8 @@ mod tests {
         let sought = words::sought("безопаснос").unwrap();
         let found = |s: &Store| s.search(ME, ALL, &sought, true, None).unwrap().0.len();
         assert_eq!(found(&s), 0);
-        let first = "DROP TABLE opened; DROP TABLE hide_rule; PRAGMA user_version = 1;";
+        let first = "DROP TABLE opened; DROP TABLE hide_rule;
+            ALTER TABLE folder DROP COLUMN in_common; PRAGMA user_version = 1;";
         s.conn.execute_batch(first).unwrap();
 
         migrate(&mut s.conn).unwrap();

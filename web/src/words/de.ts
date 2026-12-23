@@ -75,6 +75,8 @@ export const DE: Record<Phrase, string> = {
 
   // The sources.
   "Your sources": "Ihre Quellen",
+  "In All": "In „Alle“",
+  "Show {folder} in All": "{folder} in „Alle“ zeigen",
   "{shown} of {all}": "{shown} von {all}",
   "Site or YouTube channel address": "Website oder YouTube-Kanal",
   "Find feeds": "Feeds suchen",

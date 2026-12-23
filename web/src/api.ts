@@ -29,7 +29,8 @@ export type Card = {
 /** A bookmark that was taken away, with its time in Unix seconds, to be put back. */
 export type Bookmark = { id: number; at: number };
 
-export type Folder = { id: number; name: string; is_default: boolean };
+/** `in_common` tells whether the common timeline shows the folder when no tag narrows it. */
+export type Folder = { id: number; name: string; is_default: boolean; in_common: boolean };
 
 /** What the side panel leads to. The sources and the tags are in the order of their names. */
 export type Panel = {

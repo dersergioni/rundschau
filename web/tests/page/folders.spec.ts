@@ -146,6 +146,21 @@ test("the list of sources follows a change of the folders", async ({ page, reade
   await expect(page.locator("section h2")).toHaveText(["Default", "Pictures"]);
 });
 
+test("a folder kept out of All waits in its own timeline", async ({ page, reader }) => {
+  const news = reader.folder("News");
+  reader.entries(reader.source("Daily", news), 2);
+  reader.entries(reader.source("Blog"), 1);
+  await page.goto(`${reader.url}/sources`);
+
+  await page.getByLabel("Show News in All").uncheck();
+  await expect(page.getByRole("link", { name: /^All(,|$)/ })).toContainText("1");
+  expect(await reader.unseen()).toEqual(["Blog 1"]);
+  await page.getByRole("link", { name: /^News(,|$)/ }).click();
+  await expect(page.locator(".card .headline")).toHaveText(["Daily 1", "Daily 2"]);
+  await page.goto(`${reader.url}/sources`);
+  await expect(page.getByLabel("Show News in All")).not.toBeChecked();
+});
+
 test("a folder link that is followed from the keyboard keeps the focus", async ({ page, reader }) => {
   reader.folder("Tech");
   await page.goto(reader.url);

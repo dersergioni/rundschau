@@ -6,7 +6,7 @@ rundschau, German for a review of the news, shows the entries of your RSS and At
 
 - Feeds found by the address of a site or a YouTube channel, each with how often it posts.
 - Each article once, whichever of your sources brings it.
-- Folders and tags, each with the number of its unseen entries. A folder unfolds into its sources, and each source has a timeline of its own.
+- Folders and tags, each with the number of its unseen entries. A folder unfolds into its sources, and each source has a timeline of its own. A folder that you read on its own, such as the news, can stay out of the common timeline.
 - A search as you type, which finds sources by their names and headlines by their words, in any form of the word in English, German and Russian.
 - Hide rules, which keep the headlines with the words that you give out of the timelines.
 - Bookmarks, and the articles you have opened shown fainter.

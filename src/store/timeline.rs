@@ -105,10 +105,15 @@ const FROM_TIMELINE: &str = "FROM timeline t
 /// the hidden entries.
 const WHERE_SHOWN: &str = "WHERE t.reader_id = :reader AND t.hidden = 0";
 
-/// Narrows the sources `s` to those of a view.
+/// Narrows the sources `s` to the folder, the tag and the source of a view.
 const IN_VIEW: &str = "AND (:folder IS NULL OR s.folder_id = :folder)
     AND (:tag IS NULL OR EXISTS (SELECT 1 FROM source_tag WHERE source_id = s.id AND tag = :tag))
     AND (:source IS NULL OR s.id = :source)";
+
+/// Leaves out of the common timeline without a tag the sources `s` of the
+/// folders that the reader keeps out of it. The search finds them there.
+const IN_COMMON: &str = "AND (:folder IS NOT NULL OR :tag IS NOT NULL OR :source IS NOT NULL
+    OR (SELECT in_common FROM folder WHERE id = s.folder_id))";
 
 /// Whether the entry `e` is a Short of YouTube.
 const SHORT: &str = "COALESCE(e.link, '') LIKE 'https://www.youtube.com/shorts/%'";
@@ -178,7 +183,7 @@ fn cards_in_view(which: &str) -> String {
          {FROM_TIMELINE}
          LEFT JOIN bookmark b ON b.reader_id = t.reader_id AND b.entry_id = t.entry_id
          LEFT JOIN opened o ON o.reader_id = t.reader_id AND o.entry_id = t.entry_id
-         {WHERE_SHOWN} {IN_VIEW}
+         {WHERE_SHOWN} {IN_VIEW} {IN_COMMON}
          {which}"
     )
 }
@@ -275,8 +280,9 @@ impl Store {
     /// each is counted as the view that it opens.
     pub fn count_unseen(&self, reader: i64, view: View<'_>) -> Result<UnseenCounts> {
         let sql = format!(
-            "SELECT s.id, s.folder_id, COUNT(*)
+            "SELECT s.id, s.folder_id, f.in_common, COUNT(*)
              {FROM_TIMELINE}
+             JOIN folder f ON f.id = s.folder_id
              {WHERE_SHOWN} AND t.seen IS NULL
              GROUP BY s.id"
         );
@@ -284,10 +290,10 @@ impl Store {
         let mut counts = UnseenCounts::default();
         let mut query = self.conn.prepare_cached(&sql)?;
         let rows = query.query_map(named_params! {":reader": reader}, |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
         })?;
         for row in rows {
-            let (id, folder, count): (i64, i64, i64) = row?;
+            let (id, folder, in_common, count): (i64, i64, bool, i64) = row?;
             counts.sources.insert(id, count);
             let carried: &[String] = match tags.get(&id) {
                 Some(carried) => carried,
@@ -302,7 +308,9 @@ impl Store {
                 None => true,
             };
             if has_tag_of_view {
-                counts.all += count;
+                if in_common || view.tag.is_some() {
+                    counts.all += count;
+                }
                 *counts.folders.entry(folder).or_default() += count;
             }
             if in_folder_of_view {
@@ -431,7 +439,7 @@ impl Store {
         let sql = format!(
             "SELECT t.entry_id
              {FROM_TIMELINE}
-             {WHERE_SHOWN} {IN_VIEW}
+             {WHERE_SHOWN} {IN_VIEW} {IN_COMMON}
                AND t.seen IS NULL
                AND +t.entry_id <= :head
              ORDER BY t.time, t.entry_id"
@@ -508,7 +516,7 @@ impl Store {
                  WHERE reader_id = :reader
                    AND entry_id IN (SELECT t.entry_id
                                     {FROM_TIMELINE}
-                                    {WHERE_SHOWN} {IN_VIEW} AND t.seen >= :place)"
+                                    {WHERE_SHOWN} {IN_VIEW} {IN_COMMON} AND t.seen >= :place)"
             ),
             named_params! {
                 ":reader": reader,
@@ -1404,6 +1412,46 @@ mod tests {
         assert!(!more);
         assert_eq!(headlines(&rest)[0], "Paged 10");
         assert_eq!(rest.len(), 10);
+    }
+
+    #[test]
+    fn a_folder_kept_out_of_the_common_timeline_waits_in_its_own() {
+        let mut s = store();
+        s.add_folder(ME, "News").unwrap();
+        let b = feed(vec![entry("b1", Some(NOW))]);
+        add(&mut s, "https://example.org/b", Some(2), &b, NOW).unwrap();
+        s.tag_source(ME, 2, "Daily", true).unwrap();
+        s.show_in_common(ME, 2, false).unwrap();
+        let news = View {
+            folder: Some(2),
+            ..ALL
+        };
+        let daily = View {
+            tag: Some("Daily"),
+            ..ALL
+        };
+
+        assert_eq!(unseen(&s, ALL), ["a1", "a2", "a3"]);
+        assert_eq!(unseen(&s, news), ["b1"]);
+        assert_eq!(unseen(&s, daily), ["b1"]);
+        let counts = s.count_unseen(ME, ALL).unwrap();
+        assert_eq!(counts.all, 3);
+        assert_eq!(counts.folders, BTreeMap::from([(1, 3), (2, 1)]));
+        assert_eq!(s.count_unseen(ME, daily).unwrap().all, 1);
+        // A press of "skip to newest" in the common timeline leaves the folder
+        // as it is, and the search there finds it.
+        let head = s.head().unwrap();
+        s.skip_to_newest(ME, ALL, head).unwrap();
+        assert_eq!(unseen(&s, news), ["b1"]);
+        let sought = words::sought("b1").unwrap();
+        assert_eq!(s.search(ME, ALL, &sought, false, None).unwrap().0.len(), 1);
+
+        s.show_in_common(ME, 2, true).unwrap();
+        assert_eq!(unseen(&s, ALL), ["b1"]);
+        assert!(matches!(
+            s.show_in_common(ME, 9, true),
+            Err(Error::NotFound)
+        ));
     }
 
     #[test]

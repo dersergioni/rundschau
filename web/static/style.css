@@ -1554,6 +1554,17 @@ select {
   background: var(--bg);
 }
 
+/* The box that keeps the folder out of the common timeline stands at the end of its name. */
+.headed .common {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  font-size: 14px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
 /* What takes the focus comes to stand clear of that name too. */
 #main .sources section :is(button, input, select, [tabindex]) {
   scroll-margin-top: calc(2 * var(--top) + 8px);

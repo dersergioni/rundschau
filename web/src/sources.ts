@@ -1,4 +1,4 @@
-import { FETCHING_WITHIN, Found, Imported, Source, Sources, ask, patch, post, put, remove } from "./api.js";
+import { FETCHING_WITHIN, Folder, Found, Imported, Source, Sources, ask, patch, post, put, remove } from "./api.js";
 import { button, element, exactField, failed, isTouched, listRow, outcome, redraw } from "./dom.js";
 import { say, sayIfKnown } from "./language.js";
 import { keep, kept, sourceAt } from "./router.js";
@@ -497,6 +497,18 @@ export function showSources(frame: Frame): () => Promise<void> {
     );
   }
 
+  /** The box that keeps the folder out of the common timeline, or shows it there. */
+  function inCommon(f: Folder): HTMLLabelElement {
+    const box = element("input");
+    box.type = "checkbox";
+    box.checked = f.in_common;
+    box.ariaLabel = say("Show {folder} in All", { folder: f.name });
+    box.onchange = () => void act(put(`/api/folders/${f.id}/common`, { shown: box.checked }));
+    const label = element("label", "common");
+    label.append(box, say("In All"));
+    return label;
+  }
+
   function drawList(): void {
     const all = listed.sources.length;
     const shown = listed.sources.filter(sifted);
@@ -508,7 +520,9 @@ export function showSources(frame: Frame): () => Promise<void> {
         const section = element("section");
         const items = element("ul");
         items.append(...shown.filter((s) => s.folder_id === f.id).map(item));
-        section.append(headed(f.name, element("span", "", String(items.children.length))), items);
+        const head = headed(f.name, element("span", "", String(items.children.length)));
+        head.append(inCommon(f));
+        section.append(head, items);
         return section;
       });
     redraw(list, () => list.replaceChildren(...sections()));

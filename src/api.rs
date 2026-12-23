@@ -67,6 +67,7 @@ pub fn router(app: Arc<App>) -> Router {
             patch(sources::rename_folder).delete(sources::remove_folder),
         )
         .route("/api/folders/{id}/place", put(sources::move_folder))
+        .route("/api/folders/{id}/common", put(sources::show_in_common))
         .route("/api/sign-out", post(account::sign_out))
         .route("/api/account", get(account::account))
         .route("/api/account/password", put(account::change_password))

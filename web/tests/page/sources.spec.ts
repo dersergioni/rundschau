@@ -96,7 +96,7 @@ test("the name of a folder stays in sight over its sources", async ({ reader }) 
     await screen.evaluate(() => document.querySelector(".item:last-child")!.scrollIntoView({ block: "end" }));
     const name = screen.locator(".headed", { has: screen.getByRole("heading", { name: "Default" }) });
     // It stands right under the head of the page, with no source between them.
-    await expect(name).toHaveText("Default30");
+    await expect(name).toHaveText("Default30In All");
     const gap = () =>
       name.evaluate((el) => {
         // The bar of a narrow screen is at its lower edge, out of the head.

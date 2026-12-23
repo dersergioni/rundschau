@@ -13,6 +13,8 @@ pub struct Folder {
     pub id: i64,
     pub name: String,
     pub is_default: bool,
+    /// Whether the common timeline shows the folder when no tag narrows it.
+    pub in_common: bool,
 }
 
 const ADD_FOLDER: &str = "INSERT INTO folder (reader_id, name, position)
@@ -21,13 +23,15 @@ const ADD_FOLDER: &str = "INSERT INTO folder (reader_id, name, position)
 impl Store {
     pub fn folders(&self, reader: i64) -> Result<Vec<Folder>> {
         let mut query = self.conn.prepare_cached(
-            "SELECT id, name, is_default FROM folder WHERE reader_id = ?1 ORDER BY position, id",
+            "SELECT id, name, is_default, in_common FROM folder
+             WHERE reader_id = ?1 ORDER BY position, id",
         )?;
         let rows = query.query_map([reader], |row| {
             Ok(Folder {
                 id: row.get(0)?,
                 name: row.get(1)?,
                 is_default: row.get(2)?,
+                in_common: row.get(3)?,
             })
         })?;
         let folders: Vec<Folder> = rows.collect::<rusqlite::Result<_>>()?;
@@ -74,6 +78,19 @@ impl Store {
             )
             .map_err(|e| name_taken(e, Error::FolderNameTaken))?;
         found(renamed)
+    }
+
+    /// Shows the folder in the common timeline without a tag, or keeps it out.
+    pub fn show_in_common(&mut self, reader: i64, id: i64, shown: bool) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        let changed = tx.execute(
+            "UPDATE folder SET in_common = ?3 WHERE reader_id = ?1 AND id = ?2",
+            params![reader, id, shown],
+        )?;
+        found(changed)?;
+        count_change(&tx, reader)?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// Removes a folder and moves its sources to the default one, which stays.
