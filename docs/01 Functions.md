@@ -60,7 +60,7 @@ It is not a public service: nobody signs up, and every choice here serves the on
 
 ## Sources
 
-- A source is added by the address of its site, and rundschau finds the feeds of that site itself. The address of a feed is taken as well.
+- A source is added by the address of its site or YouTube channel, and rundschau finds its feeds itself. The address of a feed is taken as well.
 - Each feed found is shown with its origin (the address itself, declared by the site, or found at a common address), its kind (articles, section, or comments), posts per week, the date of the last post and the three latest headlines. The reader adds the ones wanted, each into the folder that is chosen.
 - A new source brings into the timeline, as unseen, its entries published in the 24 hours before it was added. Its older entries are kept for the search only.
 - The title of a source comes from its feed, and the reader can change it.
@@ -73,14 +73,6 @@ It is not a public service: nobody signs up, and every choice here serves the on
 - A source can carry any number of tags, names that cross the folders. The picked source shows every tag of the reader as a switch, and a field gives it a new one. A tag is there while a source carries it.
 - The list of sources shows for each the date of its last entry and, when fetching has failed for more than a day, the error. It also shows when one of the reader's feeds was last fetched and when the last backup succeeded.
 - A removed source is no longer fetched. Its seen entries stay above the reading position, and its unseen entries are kept for the search only. A source that is added again takes up its old entries, and the unseen ones return to the timeline as for a new source.
-
-| Site type                      | State                                                  |
-| ------------------------------ | ------------------------------------------------------ |
-| Sites and blogs with a feed    | supported                                              |
-| YouTube channels               | supported                                              |
-| Reddit                         | deferred: Reddit closed its RSS feeds in November 2026 |
-| X, Instagram                   | deferred: no feeds                                     |
-| Telegram channels, newsletters | not needed                                             |
 
 ## Readers
 
