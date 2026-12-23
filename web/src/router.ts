@@ -14,7 +14,11 @@ export const ALL: Scope = { folder: null, tag: null, source: null };
  * reader seeks in it, none when empty.
  */
 export type Route =
-  ({ view: "timeline"; sought: string } & Scope) | { view: "bookmarks" } | { view: "sources" } | { view: "account" };
+  | ({ view: "timeline"; sought: string } & Scope)
+  | { view: "bookmarks" }
+  | { view: "sources" }
+  | { view: "hidden" }
+  | { view: "account" };
 
 /** The view at a path, with the query of the address. */
 export function parse(path: string, query = ""): Route | null {
@@ -23,6 +27,7 @@ export function parse(path: string, query = ""): Route | null {
   if (path === "/") return { view: "timeline", ...ALL, tag, sought };
   if (path === "/bookmarks") return { view: "bookmarks" };
   if (path === "/sources") return { view: "sources" };
+  if (path === "/sources/hidden") return { view: "hidden" };
   if (path === "/account") return { view: "account" };
   const [, kind, id] = path.match(/^\/(folder|source)\/(\d+)$/) ?? [];
   if (kind === "folder") return { view: "timeline", ...ALL, folder: Number(id), tag, sought };

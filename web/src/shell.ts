@@ -5,6 +5,7 @@ import { element } from "./dom.js";
 import { startFlags } from "./flags.js";
 import { startFolders } from "./folders.js";
 import { FoundView, showFound } from "./found.js";
+import { showHidden } from "./hidden.js";
 import { startKeys } from "./keys.js";
 import { say } from "./language.js";
 import { keepLooksOf, startLooks } from "./looks.js";
@@ -139,8 +140,10 @@ export function startShell(): void {
   function draw(): void {
     folderColumn.show(folders, sources, route?.view === "timeline" ? route.tag : null);
     showTags(part("tags"), tags, route);
+    // What the timelines hide is a page of the sources.
+    const at = route?.view === "hidden" ? "/sources" : location.pathname;
     for (const a of side.querySelectorAll<HTMLAnchorElement>(".foot a")) {
-      if (a.pathname === location.pathname) a.setAttribute("aria-current", "page");
+      if (a.pathname === at) a.setAttribute("aria-current", "page");
       else a.removeAttribute("aria-current");
     }
 
@@ -151,7 +154,9 @@ export function startShell(): void {
       else name = shown.folder === null ? say("All") : (folders.find((f) => f.id === shown.folder)?.name ?? "");
       if (name && shown.tag !== null && shown.source === null) name += ` · ${shown.tag}`;
     } else if (route)
-      name = { sources: say("Sources"), bookmarks: say("Bookmarks"), account: say("Account") }[route.view];
+      name = { sources: say("Sources"), hidden: say("Sources"), bookmarks: say("Bookmarks"), account: say("Account") }[
+        route.view
+      ];
     part("title").textContent = name;
     part("here").textContent = name;
     if (route?.view === "timeline") {
@@ -218,6 +223,7 @@ export function startShell(): void {
     };
     if (to === null) main.append(element("p", "end", say("No such page")));
     else if (to.view === "sources") foldersChanged = showSources(frame);
+    else if (to.view === "hidden") showHidden(frame);
     else if (to.view === "bookmarks") showBookmarks(frame);
     else if (to.view === "account") showAccount(frame);
     else if (to.sought) {

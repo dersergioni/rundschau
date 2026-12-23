@@ -1522,8 +1522,31 @@ select {
   font-size: inherit;
 }
 
-.sources > .heading:first-child {
-  margin-top: 0;
+/* The two pages of the sources, the one on the screen marked by a line under its name. */
+.tabs {
+  display: flex;
+  gap: var(--apart);
+  border-bottom: 1px solid var(--line);
+}
+
+.tabs a {
+  margin-bottom: -1px;
+  padding: 8px 0;
+  font-weight: 700;
+  color: var(--muted);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+
+.tabs [aria-current] {
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+}
+
+@media (pointer: coarse) {
+  .tabs a {
+    padding-block: 12px;
+  }
 }
 
 /* A heading with the number of the sources under it. */
@@ -1554,11 +1577,15 @@ select {
   background: var(--bg);
 }
 
-/* The box that keeps the folder out of the common timeline stands at the end of its name. */
-.headed .common {
+/* A box to tick with its name. */
+.check {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+/* The box that keeps the folder out of the common timeline, and the OPML file of the sources, stand at the end of a heading. */
+.headed :is(.check, .exchange) {
   margin-left: auto;
   font-size: 14px;
   font-weight: 400;
@@ -1697,7 +1724,7 @@ select {
   color: var(--warn);
 }
 
-/* The OPML file of the sources, a link that downloads it and a button that takes one in, and the line of the Shorts. */
+/* The OPML file of the sources, a link that downloads it and a button that takes one in. */
 .exchange {
   display: flex;
   align-items: center;
@@ -1711,17 +1738,15 @@ select {
   text-decoration: none;
 }
 
-/* Under the line of the Shorts, what a hide rule does, the field of a new one, and the rules. */
-.hide-rules .hint {
-  margin-top: 12px;
-}
-
-.hide-rules .add {
+/* Under the heading of the hide rules, what a rule does, the field of a new one, and the rules. */
+.hint + .add,
+.add + .note + .rules {
   margin-top: 8px;
 }
 
-.hide-rules ul {
-  margin-top: 8px;
+/* A rule is one line of words, which stands level with its button however high the button is. */
+.rules .named {
+  align-items: center;
 }
 
 .health,

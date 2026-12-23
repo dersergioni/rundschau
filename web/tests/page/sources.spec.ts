@@ -125,9 +125,11 @@ test("the Shorts of YouTube come into the timeline when the reader shows them", 
   await expect(page.locator(".card .headline")).toHaveText(["News 1"]);
 
   await page.getByRole("link", { name: "Sources" }).click();
-  await expect(page.locator(".sources")).toContainText("YouTube Shorts are hidden");
-  await button(page, "Show").click();
-  await expect(page.locator(".sources")).toContainText("YouTube Shorts are shown");
+  await page.getByRole("link", { name: "Hidden" }).click();
+  await expect(page).toHaveURL(/\/sources\/hidden$/);
+  const shown = page.waitForResponse(/\/api\/shorts$/);
+  await page.getByLabel("Show YouTube Shorts in the timelines").check();
+  await shown;
   await page.getByRole("link", { name: /^All(,|$)/ }).click();
   await expect(page.locator(".card .headline")).toHaveText(["News 1", "Channel 1", "Channel 2"]);
 });
@@ -138,7 +140,7 @@ test("a hide rule keeps the entries with its words out of the timeline until it 
 }) => {
   reader.entries(reader.source("News"), 1);
   reader.entries(reader.source("Sport"), 2);
-  await page.goto(`${reader.url}/sources`);
+  await page.goto(`${reader.url}/sources/hidden`);
   await page.getByLabel("Words of a new hide rule").fill("SPORT");
   await button(page, "Hide").click();
   await expect(page.locator(".rules li")).toHaveText(["SPORTRemove"]);
@@ -309,7 +311,7 @@ test("the sources leave as an OPML file and come in from one", async ({ page, re
   await page.goto(`${reader.url}/sources`);
 
   const downloaded = page.waitForEvent("download");
-  await page.getByRole("link", { name: "Export OPML", exact: true }).click();
+  await page.getByRole("link", { name: "Export", exact: true }).click();
   const download = await downloaded;
   expect(download.suggestedFilename()).toBe("rundschau.opml");
   const kept = readFileSync(await download.path(), "utf8");
@@ -330,7 +332,7 @@ test("the sources leave as an OPML file and come in from one", async ({ page, re
   /** Gives the import a file, as the reader does in the dialog. */
   const choose = async (name: string, text: string) => {
     const chooser = page.waitForEvent("filechooser");
-    await button(page, "Import OPML").click();
+    await button(page, "Import").click();
     await (await chooser).setFiles({ name, mimeType: "text/plain", buffer: Buffer.from(text) });
   };
   await choose("feeds.opml", file);

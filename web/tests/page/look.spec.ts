@@ -188,9 +188,8 @@ test("a button begins where the text above it begins, and buttons side by side s
   expect(await left("Remove")).toBe((await right("New invitation")) + 24);
 
   await page.goto(`${reader.url}/sources`);
-  const out = (await page.getByRole("link", { name: "Export OPML" }).boundingBox())!;
-  expect(out.x).toBe(edge);
-  expect(await left("Import OPML")).toBe(out.x + out.width + 24);
+  const out = (await page.getByRole("link", { name: "Export" }).boundingBox())!;
+  expect(await left("Import")).toBe(out.x + out.width + 24);
 });
 
 test("the side panel ends with the version and the commit that the server is built from", async ({ page, reader }) => {

@@ -86,6 +86,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/folder/{id}", get(page::page))
         .route("/source/{id}", get(page::page))
         .route("/sources", get(page::page))
+        .route("/sources/hidden", get(page::page))
         .route("/bookmarks", get(page::page))
         .route("/account", get(page::page))
         .route("/join/{token}", get(page::page))

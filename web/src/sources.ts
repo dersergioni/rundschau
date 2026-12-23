@@ -18,6 +18,23 @@ const NO_FEED = say(
   "No feed found at this address. If the site links one as RSS or Atom, give the address of that link.",
 );
 
+/** The two pages of the sources: their list, and what the timelines hide. */
+export function sourcesTabs(on: "sources" | "hidden"): HTMLElement {
+  const tabs = element("nav", "tabs");
+  tabs.ariaLabel = say("Pages of the sources");
+  const pages = [
+    ["sources", "/sources", say("Sources")],
+    ["hidden", "/sources/hidden", say("Hidden")],
+  ] as const;
+  for (const [page, path, name] of pages) {
+    const a = element("a", "", name);
+    a.href = path;
+    if (page === on) a.setAttribute("aria-current", "page");
+    tabs.append(a);
+  }
+  return tabs;
+}
+
 /** An option of a list to choose from: its value and its name. */
 type Choice = [value: string, name: string];
 
@@ -53,8 +70,7 @@ function report(r: Imported): string {
  * changed in the side panel, and the function that this one gives back takes
  * the changed folders into the list. The sources leave as an OPML file, the
  * file in which feed readers pass on their sources, and come in from one.
- * The Shorts of YouTube are shown in the timelines or hidden from them, and
- * hide rules keep out the entries with the words that they name.
+ * What the timelines hide has a page of its own beside this one.
  */
 export function showSources(frame: Frame): () => Promise<void> {
   const { main, signal } = frame;
@@ -62,8 +78,6 @@ export function showSources(frame: Frame): () => Promise<void> {
   const note = outcome("note");
   // Why a change of the picked source failed.
   const pickedNote = outcome("note");
-  // Why a change of what the timelines hide failed.
-  const hiddenNote = outcome("note");
   // What the last import brought.
   const told = outcome("told");
   // Tells that the server does its work.
@@ -188,58 +202,17 @@ export function showSources(frame: Frame): () => Promise<void> {
       .every((word) => text.includes(word));
   }
 
-  // Whether the timelines show the Shorts of YouTube, and the button that changes it.
-  const shortsState = element("span");
-  const shortsButton = button("", () => void act(put("/api/shorts", { shown: !listed.shorts }), hiddenNote));
-  const shorts = element("div", "exchange");
-  shorts.append(shortsState, shortsButton);
-  // The hide rules, each with the button that removes it.
-  const rules = element("ul", "rules");
-
-  /** What the timelines hide: the Shorts of YouTube, and the hide rules with the field of a new one. */
-  function hidden(): HTMLElement {
-    const block = element("div", "hide-rules");
-    const field = exactField(say("Words in a headline"));
-    field.required = true;
-    field.maxLength = 100;
-    field.setAttribute("aria-label", say("Words of a new hide rule"));
-    const form = element("form", "add");
-    form.append(field, element("button", "main", say("Hide")));
-    form.onsubmit = async (e) => {
-      e.preventDefault();
-      if (await act(post("/api/hide-rules", { words: field.value }), hiddenNote)) field.value = "";
-    };
-    const hint = element(
-      "p",
-      "hint",
-      say("An entry whose headline has every word of a rule, in any form, stays out of the timelines."),
-    );
-    block.append(element("h2", "heading", say("Hidden entries")), shorts, hint, form, hiddenNote, rules);
-    return block;
-  }
-
-  function drawRules(): void {
-    rules.replaceChildren(
-      ...listed.hide_rules.map((rule) => {
-        const li = element("li", "named");
-        const drop = button(say("Remove"), () => void act(remove(`/api/hide-rules/${rule.id}`), hiddenNote));
-        drop.ariaLabel = say("Remove the rule {words}", { words: rule.words });
-        li.append(element("span", "", rule.words), drop);
-        return li;
-      }),
-    );
-  }
-
+  /** The link that downloads the sources as an OPML file, and the button that takes one in. */
   function exchange(): HTMLElement {
     const row = element("div", "exchange");
-    const out = element("a", "", say("Export OPML"));
+    const out = element("a", "", say("Export"));
     out.href = "/api/opml";
     out.download = "rundschau.opml";
     const file = element("input");
     file.type = "file";
     file.accept = ".opml,.xml";
     file.hidden = true;
-    const take = button(say("Import OPML"), () => file.click());
+    const take = button(say("Import"), () => file.click());
     file.onchange = async () => {
       const chosen = file.files?.[0];
       // The same file can be chosen again.
@@ -477,9 +450,6 @@ export function showSources(frame: Frame): () => Promise<void> {
   /** What stands around the list. */
   function drawFrame(): void {
     const { folders, fetched_at, backup_at } = listed;
-    shortsState.textContent = listed.shorts ? say("YouTube Shorts are shown") : say("YouTube Shorts are hidden");
-    shortsButton.textContent = listed.shorts ? say("Hide") : say("Show");
-    drawRules();
     const at = (time: number | null) => (time === null ? say("not yet") : when(time));
     health.textContent = say("Last round of fetching: {fetched}. Last backup: {backup}.", {
       fetched: at(fetched_at),
@@ -504,7 +474,7 @@ export function showSources(frame: Frame): () => Promise<void> {
     box.checked = f.in_common;
     box.ariaLabel = say("Show {folder} in All", { folder: f.name });
     box.onchange = () => void act(put(`/api/folders/${f.id}/common`, { shown: box.checked }));
-    const label = element("label", "common");
+    const label = element("label", "check");
     label.append(box, say("In All"));
     return label;
   }
@@ -549,9 +519,11 @@ export function showSources(frame: Frame): () => Promise<void> {
   }
 
   const page = element("div", "sources");
-  page.append(element("h2", "heading", say("Add a source")), addForm(), note, found);
+  page.append(sourcesTabs("sources"), element("h2", "heading", say("Add a source")), addForm(), note, found);
   words.value = before.sifted?.words ?? "";
-  page.append(headed(say("Your sources"), left), siftForm(), list, hidden(), exchange(), told, health);
+  const head = headed(say("Your sources"), left);
+  head.append(exchange());
+  page.append(head, told, siftForm(), list, health);
   main.replaceChildren(page);
   void load();
   return load;

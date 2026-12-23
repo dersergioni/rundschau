@@ -75,7 +75,7 @@ test("the list of sources leads to their timelines, and is as before on the way 
   await expect.poll(height).toBe(before);
 
   // The link of the side panel opens the whole list.
-  await page.getByRole("link", { name: "Sources", exact: true }).click();
+  await page.locator("#menu").getByRole("link", { name: "Sources", exact: true }).click();
   await expect(names).toHaveCount(45);
 });
 

@@ -113,6 +113,7 @@ mod tests {
             "/folder/3",
             "/source/3",
             "/sources",
+            "/sources/hidden",
             "/bookmarks",
             "/account",
             "/join/x",
