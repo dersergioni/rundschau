@@ -6,7 +6,7 @@ It is not a public service: nobody signs up, and every choice here serves the on
 
 ## Look
 
-- The page carries the name rundschau and its logo. The logo is a circle, for rund, parted by a horizon, for Schau. The horizon is the line of the reading position: grey above it for what is seen, black below it for what waits.
+- The page carries the name rundschau and its logo. The logo is a half circle over a horizon, for rund and Schau. The horizon is the line of the reading position: the grey half circle above it is what is seen, and the black lines below it are what waits.
 - The product has one colour of its own, a green. It marks the reading position, in the logo and in a timeline, and a tint of it lies under a bookmarked entry.
 - The interface is in English, German, French and Russian, with the dates and times written as each language writes them. It speaks the first language of the browser that it has, else English. A flag beside the switch of the theme shows the language and opens the list of all four, each with its flag and its own name, and the choice holds for the device. Names stay as they were given, the folder Default among them.
 - The page is light or dark with the setting of the device, until the reader chooses one of the two on the page.
