@@ -16,8 +16,8 @@
   color-scheme: light dark;
   --bg: light-dark(#f3f4f5, #15171a);
   --ink: light-dark(#1c1f22, #e4e6e9);
-  --muted: light-dark(#5a5f66, #a0a5ac);
-  --line: light-dark(#a8acb1, #50555b);
+  --muted: light-dark(#5b646f, #96a0a9);
+  --line: light-dark(#aeb5bc, #4c535b);
   /* The ground of a field and of the place of a picture. */
   --fill: color-mix(in srgb, var(--line) 30%, transparent);
   /* The colour of what acts on a press: the word of a button, and the frame of the focus. */
