@@ -13,7 +13,8 @@ function translateSkeleton(): void {
   label("#menu-button .bars", say("menu"));
   label("#folders-button", say("Folders and tags"));
   label("#menu .foot nav", say("Pages"));
-  text('#menu .foot a[href="/bookmarks"] span', say("Bookmarks"));
+  label("#bookmarks", say("Bookmarks"));
+  text("#bookmarks span", say("Bookmarks"));
   text('#menu .foot a[href="/sources"] span', say("Sources"));
   text('#menu .foot a[href="/account"] span', say("Account"));
   text("#status", say("The server does not answer"));

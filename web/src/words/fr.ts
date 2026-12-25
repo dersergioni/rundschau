@@ -9,7 +9,7 @@ export const FR: Record<Phrase, string> = {
   Pages: "Pages",
   All: "Tout",
   "All folders": "Tous dossiers",
-  Folders: "Dossiers",
+  Feeds: "Flux",
   Tags: "Tags",
   Bookmarks: "Favoris",
   Sources: "Sources",

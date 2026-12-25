@@ -58,7 +58,7 @@ test("a tag leaves in the folders the sources that carry it, and stays from sour
   for (const source of [clip, live]) reader.tag(source, "YouTube");
   const leaves = page.locator("#folders .leaves .view");
   const youtube = tags(page).filter({ hasText: "YouTube" });
-  const counts = page.locator("#folders nav[aria-label=Folders] .count");
+  const counts = page.locator("#folders nav[aria-label=Feeds] .count");
 
   await page.goto(reader.url);
   await button(page, "Sources of Music").click();

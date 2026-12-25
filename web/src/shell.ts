@@ -142,7 +142,7 @@ export function startShell(): void {
     showTags(part("tags"), tags, route);
     // What the timelines hide is a page of the sources.
     const at = route?.view === "hidden" ? "/sources" : location.pathname;
-    for (const a of side.querySelectorAll<HTMLAnchorElement>(".foot a")) {
+    for (const a of side.querySelectorAll<HTMLAnchorElement>("#bookmarks a, .foot a")) {
       if (a.pathname === at) a.setAttribute("aria-current", "page");
       else a.removeAttribute("aria-current");
     }

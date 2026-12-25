@@ -87,13 +87,13 @@ test("each reader has folders and a timeline of their own", async ({ browser, pa
   reader.entries(reader.source("News", reader.folder("Photo")), 2);
   const hers = await browser.newPage();
   await join(hers, await reader.invite(), "Ada");
-  const folders = (of: Page) => of.getByRole("navigation", { name: "Folders" }).getByRole("link");
-  await expect(folders(hers)).toHaveText(["All", "Default"]);
+  const folders = (of: Page) => of.getByRole("navigation", { name: "Feeds" }).getByRole("link");
+  await expect(folders(hers)).toHaveText(["Default"]);
   await expect(hers.locator(".end")).toBeVisible();
   await expect(hers.locator(".card")).toHaveCount(0);
 
   await page.goto(reader.url);
-  await expect(folders(page)).toHaveText(["All", "Default", "Photo"]);
+  await expect(folders(page)).toHaveText(["Default", "Photo"]);
   await expect(page.locator(".card")).toHaveCount(2);
   await hers.close();
 });

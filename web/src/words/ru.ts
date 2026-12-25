@@ -11,7 +11,7 @@ export const RU = {
   Pages: "Страницы",
   All: "Все",
   "All folders": "Все папки",
-  Folders: "Папки",
+  Feeds: "Ленты",
   Tags: "Теги",
   Bookmarks: "Закладки",
   Sources: "Источники",

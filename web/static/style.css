@@ -348,6 +348,11 @@ select {
   gap: 2px;
 }
 
+/* The bookmarks stand over the common timeline as one more link of its list. */
+#bookmarks {
+  margin-bottom: 2px;
+}
+
 .group {
   display: flex;
   align-items: center;

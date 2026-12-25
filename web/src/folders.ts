@@ -136,9 +136,9 @@ export function startFolders(panel: HTMLElement, changed: () => Promise<void>): 
     });
     edit.setAttribute("aria-label", say("Edit folders"));
     const nav = element("nav");
-    nav.setAttribute("aria-label", say("Folders"));
+    nav.setAttribute("aria-label", say("Feeds"));
     nav.append(...folders.flatMap(branch));
-    return [groupName(say("Folders"), edit), nav];
+    return [groupName(say("Feeds"), edit), nav];
   }
 
   /** The row of the picked folder: its name to change, and the ways to move and remove it. */
@@ -246,7 +246,7 @@ export function startFolders(panel: HTMLElement, changed: () => Promise<void>): 
       },
       "main",
     );
-    return [groupName(say("Folders"), done), rows, form, note];
+    return [groupName(say("Feeds"), done), rows, form, note];
   }
 
   function draw(): void {
