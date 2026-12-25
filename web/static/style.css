@@ -348,11 +348,6 @@ select {
   gap: 2px;
 }
 
-/* The bookmarks stand over the common timeline as one more link of its list. */
-#bookmarks {
-  margin-bottom: 2px;
-}
-
 .group {
   display: flex;
   align-items: center;
@@ -375,6 +370,10 @@ select {
 
 .group .main {
   margin-right: -10px;
+}
+
+#folders .common {
+  margin-bottom: 2px;
 }
 
 /* The folders while the reader changes them. */
@@ -970,8 +969,13 @@ select {
         border-right: 1px solid var(--line);
       }
 
-      :is(#folders > :not(:first-child), #tags, .build) {
+      :is(#folders > :not(.common), #tags, .build) {
         display: none;
+      }
+
+      /* The bookmarks stand apart from the feeds. */
+      #bookmarks {
+        margin-bottom: 8px;
       }
 
       #folders-button,

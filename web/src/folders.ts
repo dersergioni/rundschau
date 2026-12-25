@@ -255,12 +255,14 @@ export function startFolders(panel: HTMLElement, changed: () => Promise<void>): 
     // A button with a sign has no word, and is known by its label.
     const wordOf = (b: HTMLButtonElement) => b.textContent || b.ariaLabel;
     const word = pressed || (focused instanceof HTMLButtonElement && panel.contains(focused) ? wordOf(focused)! : "");
-    const common = element("nav");
+    // The common timeline is the first of the feeds, under their heading and over the folders.
+    const common = element("nav", "common");
     common.setAttribute("aria-label", say("All folders"));
     const all = link(null, say("All"));
     all.insertAdjacentHTML("afterbegin", ALL_SIGN);
     common.append(all);
-    panel.replaceChildren(common, ...(editing ? editor() : links()));
+    const [heading, ...rest] = editing ? editor() : links();
+    panel.replaceChildren(heading, common, ...rest);
     const buttons = [...panel.querySelectorAll("button")].filter((b) => !b.disabled);
     const named = (text: string) => buttons.find((b) => wordOf(b) === text);
     (named(word) ?? named(NEXT[word]))?.focus();
