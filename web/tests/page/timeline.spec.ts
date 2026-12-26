@@ -680,7 +680,8 @@ test("the keys go from folder to folder and from tag to tag", async ({ page, rea
   reader.tag(clip, "YouTube");
   reader.tag(lecture, "Talks");
   await page.goto(reader.url);
-  await expect(page.locator("#title")).toHaveText("All");
+  // The keys go along the links of the side panel, which come after the title.
+  await expect(page.locator("#folders a[data-folder]")).toHaveCount(3);
 
   // The folders, "Default" first, and round again to "All".
   await page.keyboard.press("Shift+J");
