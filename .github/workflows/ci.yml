@@ -11,6 +11,8 @@ permissions:
 
 jobs:
   check:
+    # The commit of a version is pushed together with its tag, whose run checks it.
+    if: github.ref != 'refs/heads/master' || !startsWith(github.event.head_commit.message, 'Version ')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
