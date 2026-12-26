@@ -14,7 +14,7 @@ use crate::fetch::Fetched;
 use crate::find::{self, Found};
 use crate::http::web_link;
 use crate::store::{Added, Folder, HideRule, PanelSource, Session, Source, Validators};
-use crate::{NAME_CHARS, fetch, now, opml, words};
+use crate::{BUILD, NAME_CHARS, fetch, now, opml, words};
 
 #[derive(Serialize)]
 pub struct Sources {
@@ -299,6 +299,8 @@ pub struct Panel {
     folders: Vec<Folder>,
     sources: Vec<PanelSource>,
     tags: Vec<String>,
+    /// The version and the commit of the server. The page has them built in, and the app shows them.
+    build: &'static str,
 }
 
 /// What the side panel of the page leads to.
@@ -310,6 +312,7 @@ pub async fn panel(State(app): Shared, me: Session) -> Reply<Panel> {
                 folders: store.folders(me.reader)?,
                 sources: store.panel_sources(me.reader)?,
                 tags: store.tags(me.reader)?,
+                build: BUILD,
             })
         })
         .await?;
@@ -475,6 +478,7 @@ mod tests {
         let panel = call(Method::GET, format!("{api}/api/panel"), Value::Null).await;
         assert_eq!(panel.json["tags"], json!(["News", "Video"]));
         assert_eq!(panel.json["sources"][0]["tags"], json!(["News", "Video"]));
+        assert_eq!(panel.json["build"], BUILD);
 
         let narrowed = format!("{api}/api/timeline?folder=1&tag=Video");
         assert_eq!(call(Method::GET, narrowed, Value::Null).await.status, 200);

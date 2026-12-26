@@ -1,6 +1,6 @@
 # Functions
 
-rundschau, German for a review of the news, is a program for reading feeds. It runs on the server of its owner, for the owner and the few readers whom the owner invites. A feed is the file in which a site lists its latest entries, each with a headline, a link, a date and a short description. RSS and Atom are its formats. The reader subscribes to feeds, and each subscribed feed is a source. The entries of the sources appear as cards in a timeline on a web page, in an ordinary browser tab on Mac, iPhone and iPad.
+rundschau, German for a review of the news, is a program for reading feeds. It runs on the server of its owner, for the owner and the few readers whom the owner invites. A feed is the file in which a site lists its latest entries, each with a headline, a link, a date and a short description. RSS and Atom are its formats. The reader subscribes to feeds, and each subscribed feed is a source. The entries of the sources appear as cards in a timeline on a web page, in an ordinary browser tab on Mac, iPhone and iPad. An app for iPhone and iPad does the same as the page.
 
 It is not a public service: nobody signs up, and every choice here serves the one who reads. It has few functions, and each has to work well: the page is fast and strict in look, with nothing decorative. How it is built is in `02 Architecture.md`.
 
@@ -86,4 +86,3 @@ It is not a public service: nobody signs up, and every choice here serves the on
 
 - A built-in article reader
 - Summaries
-- A native app

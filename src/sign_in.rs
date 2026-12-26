@@ -130,10 +130,13 @@ impl<K: Eq + Hash> Tries<K> {
 }
 
 /// What to call a device in the list of the reader's devices, from what its
-/// browser says about itself. An iPad says that it is a Mac.
+/// browser or the app says about itself. A browser on an iPad says that it is
+/// on a Mac.
 pub fn device(user_agent: &str) -> String {
     let has = |marks: &[&str]| marks.iter().any(|mark| user_agent.contains(mark));
-    let browser = if has(&["Firefox/", "FxiOS/"]) {
+    let browser = if user_agent.starts_with("rundschau/") {
+        "rundschau"
+    } else if has(&["Firefox/", "FxiOS/"]) {
         "Firefox"
     } else if has(&["Edg/", "EdgiOS/", "EdgA/"]) {
         "Edge"
@@ -233,6 +236,7 @@ mod tests {
         assert_eq!(device(safari), "Safari on iPhone");
         assert_eq!(device(chrome), "Chrome on Mac");
         assert_eq!(device(firefox), "Firefox on Linux");
+        assert_eq!(device("rundschau/0.1.0 (iPad)"), "rundschau on iPad");
         assert_eq!(device("curl/8.7.1"), "A browser");
     }
 }
