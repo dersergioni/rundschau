@@ -323,6 +323,26 @@ test("a timeline shows tiles with pictures when the reader chooses so", async ({
   await expect(other.locator(".card.pictures")).toHaveCount(0);
 });
 
+test("the menu scrolls behind the row of its button", async ({ page, reader }) => {
+  for (let i = 0; i < 20; i++) reader.folder(`Folder ${i}`);
+  await page.setViewportSize({ width: 390, height: 600 });
+  await page.goto(reader.url);
+  const button = page.getByRole("button", { name: "menu" });
+  await button.click();
+  const row = (await page.locator("#menu .last").boundingBox())!;
+  expect([row.x, row.width, row.y + row.height]).toEqual([0, 390, 600]);
+  const sign = (await button.boundingBox())!;
+  expect(sign.y - row.y).toBe(9);
+
+  // The last link comes to stand above the row.
+  const account = page.getByRole("link", { name: "Account" });
+  await account.focus();
+  const link = (await account.boundingBox())!;
+  expect(link.y + link.height).toBeLessThanOrEqual(row.y);
+  await account.click();
+  await expect(page).toHaveURL(/account$/);
+});
+
 test("the page under the open menu does not scroll", async ({ page, reader }) => {
   reader.entries(reader.source("News"), 90, 30);
   await page.setViewportSize({ width: 390, height: 844 });

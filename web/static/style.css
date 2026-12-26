@@ -330,7 +330,6 @@ select {
   inset: var(--top) 0 0;
   display: none;
   flex-direction: column;
-  /* Its last row is that of the button that closes it. */
   padding: 12px 16px 8px;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -535,16 +534,18 @@ select {
 }
 
 .foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   margin-top: auto;
   padding-top: 24px;
 }
 
 .foot nav {
-  flex: 1 0 100%;
   margin-bottom: 6px;
+}
+
+/* The theme and the version. */
+.last {
+  display: flex;
+  align-items: center;
 }
 
 /* The version and the commit that the server is built from. */
@@ -773,7 +774,35 @@ select {
     margin-left: var(--apart);
   }
 
-  /* The theme and the version stand beside the button of the menu. */
+  /*
+   * The theme and the version stand beside the button of the menu, in a row
+   * as high as the bar. It stays at the lower edge, and the rest of the menu
+   * scrolls behind it.
+   */
+  #menu {
+    padding-bottom: 0;
+    scroll-padding-bottom: calc(var(--control) + 2 * 8px + 1px);
+  }
+
+  .foot {
+    display: contents;
+  }
+
+  .foot nav {
+    margin-top: auto;
+    padding-top: 24px;
+  }
+
+  .last {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    margin-inline: -16px;
+    padding: 8px 16px;
+    background: var(--bg);
+    border-top: 1px solid var(--line);
+  }
+
   #theme {
     margin-left: calc((var(--control) + 16px) / 2);
   }
@@ -1030,13 +1059,13 @@ select {
         line-height: 14px;
       }
 
-      .foot {
-        flex-direction: column;
-        gap: 4px;
+      .foot nav {
+        margin-bottom: 4px;
       }
 
-      .foot nav {
-        flex: none;
+      .last {
+        flex-direction: column;
+        gap: 4px;
       }
 
       #theme {
