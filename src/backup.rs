@@ -105,9 +105,14 @@ impl Backups {
         // VACUUM INTO refuses a file that exists, and a copy that broke off
         // leaves one.
         let _ = fs::remove_file(&part);
-        self.open_read_only()?
-            .execute("VACUUM INTO ?1", [part.to_string_lossy()])
-            .map_err(|e| e.to_string())?;
+        let copied = self
+            .open_read_only()?
+            .execute("VACUUM INTO ?1", [part.to_string_lossy()]);
+        if let Err(e) = copied {
+            // On a full disk the half of a copy would keep the last of the room from the store.
+            let _ = fs::remove_file(&part);
+            return Err(e.to_string());
+        }
         fs::rename(&part, self.file(now)).map_err(|e| e.to_string())?;
 
         let times = self.times();
