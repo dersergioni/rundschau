@@ -75,14 +75,22 @@ pub async fn server_with(pictures: PathBuf, address: Option<Address>) -> (String
 /// store.
 async fn start(http: Http, pictures: PathBuf, address: Option<Address>) -> (String, store::Handle) {
     let mut store = store::Store::open(":memory:").unwrap();
-    let session = sign_in::token_hash(OWNER);
     store.invite_again(1, "invitation", i64::MAX).unwrap();
     store
-        .accept("invitation", Some("Owner"), "", &session, "Tests", now())
+        .accept("invitation", Some("Owner"), "", &arrived(OWNER), now())
         .unwrap();
     let store = store::Handle::start(store);
     let app = app(store.clone(), http, pictures, address);
     (serve(api::router(app)).await, store)
+}
+
+/// A sign-in with the token, on a device of its own.
+pub fn arrived(token: &str) -> store::Arrival {
+    store::Arrival {
+        token_hash: sign_in::token_hash(token),
+        mark_hash: sign_in::token_hash(token),
+        kind: "Tests".into(),
+    }
 }
 
 /// Serves a site whose one feed, `FEED`, is at `/feed`, and gives its address.
@@ -114,15 +122,19 @@ pub async fn call_as(token: impl AsRef<str>, method: Method, url: String, body: 
     }
     let answer = request.send().await.unwrap();
     let status = answer.status().as_u16();
-    let kept = answer.headers().get("set-cookie").map(|cookie| {
-        let cookie = cookie.to_str().unwrap();
-        assert!(
-            cookie.ends_with("; Path=/; HttpOnly; SameSite=Lax"),
-            "{cookie}"
-        );
-        let token = cookie.strip_prefix("session=").unwrap();
-        token.split(';').next().unwrap().to_string()
-    });
+    let kept = answer
+        .headers()
+        .get_all("set-cookie")
+        .iter()
+        .find_map(|cookie| {
+            let cookie = cookie.to_str().unwrap();
+            assert!(
+                cookie.contains("; Path=/; HttpOnly; SameSite=Lax"),
+                "{cookie}"
+            );
+            let token = cookie.strip_prefix("session=")?;
+            Some(token.split(';').next().unwrap().to_string())
+        });
     let text = answer.text().await.unwrap();
     let json = serde_json::from_str(&text).unwrap_or(Value::Null);
     Answered {

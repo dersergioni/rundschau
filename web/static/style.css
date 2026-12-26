@@ -1510,6 +1510,23 @@ select {
   margin-top: 8px;
 }
 
+/* The field with the name of a device, and the button beside it. */
+.account form.row {
+  display: flex;
+  flex-wrap: nowrap;
+  width: 100%;
+  margin: 0;
+}
+
+.account form.row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.account form.row .main {
+  margin: 0;
+}
+
 .account p,
 .door p {
   margin: 0;

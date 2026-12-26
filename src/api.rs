@@ -72,7 +72,10 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/account", get(account::account))
         .route("/api/account/password", put(account::change_password))
         .route("/api/devices", delete(account::sign_out_everywhere))
-        .route("/api/devices/{id}", delete(account::sign_out_device))
+        .route(
+            "/api/devices/{id}",
+            patch(account::name_device).delete(account::sign_out_device),
+        )
         .route("/api/readers", post(account::invite))
         .route("/api/readers/{id}", delete(account::remove_reader))
         .route("/api/readers/{id}/invitation", post(account::invite_again))

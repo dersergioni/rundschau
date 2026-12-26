@@ -7,21 +7,24 @@ use axum::extract::{FromRequestParts, Path, Request, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::Next;
-use axum::response::{IntoResponse, Response};
+use axum::response::{AppendHeaders, IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 
-use super::{Done, Error, Reply, Shared, bad, checked_name};
+use super::{Done, Error, Reply, Shared, bad, checked_name, name_of};
 use crate::sign_in::{self, INVITATION_LASTS, PASSWORD_BYTES, PASSWORD_CHARS};
-use crate::store::{self, Account, Invited, SESSION_LASTS, Session, name_key};
+use crate::store::{self, Account, Arrival, Invited, MARK_LASTS, SESSION_LASTS, Session, name_key};
 use crate::{App, NAME_CHARS, now};
 
 /// The cookie in which a device keeps the token of its session.
 const COOKIE: &str = "session";
+/// The cookie in which it keeps its mark, by which it is known again when the
+/// reader signs in there once more. The mark alone opens nothing.
+const MARK_COOKIE: &str = "device";
 
 /// Lets a request through when it comes with the token of a session, and
 /// tells the handler whose session it is.
 pub async fn signed_in(State(app): Shared, mut request: Request, next: Next) -> Response {
-    let Some(token) = token(request.headers()) else {
+    let Some(token) = cookie_of(request.headers(), COOKIE) else {
         return not_signed_in();
     };
     let token_hash = sign_in::token_hash(&token);
@@ -32,15 +35,20 @@ pub async fn signed_in(State(app): Shared, mut request: Request, next: Next) -> 
         .await;
     match found {
         Ok(Some(session)) => {
+            // What the device keeps lasts its full time again.
+            let renewed = session.renewed.then(|| {
+                let mark = mark_of(request.headers());
+                let mark = mark.map(|mark| keep_mark(&app, request.headers(), &mark));
+                [Some(keep(&app, &token)), mark]
+            });
             request.extensions_mut().insert(session);
             let mut response = next.run(request).await;
             // A handler that sets the cookie itself, as the sign-out does,
             // has the last word.
-            let sets_cookie = response.headers().contains_key(header::SET_COOKIE);
-            if session.renewed && !sets_cookie {
-                response
-                    .headers_mut()
-                    .insert(header::SET_COOKIE, keep(&app, &token));
+            if !response.headers().contains_key(header::SET_COOKIE) {
+                for cookie in renewed.into_iter().flatten().flatten() {
+                    response.headers_mut().append(header::SET_COOKIE, cookie);
+                }
             }
             response
         }
@@ -63,57 +71,90 @@ fn not_signed_in() -> Response {
     Error(StatusCode::UNAUTHORIZED, "not signed in".into()).into_response()
 }
 
-/// The token in the cookie of the session, when the request has one. A
-/// request may have several Cookie headers, each with several cookies.
-fn token(headers: &HeaderMap) -> Option<String> {
+/// What the cookie holds, when the request has it. A request may have several
+/// Cookie headers, each with several cookies.
+fn cookie_of(headers: &HeaderMap, name: &str) -> Option<String> {
     for value in headers.get_all(header::COOKIE) {
         let Ok(cookies) = value.to_str() else {
             continue;
         };
         for cookie in cookies.split(';') {
-            if let Some(rest) = cookie.trim().strip_prefix(COOKIE)
-                && let Some(token) = rest.strip_prefix('=')
+            if let Some(rest) = cookie.trim().strip_prefix(name)
+                && let Some(held) = rest.strip_prefix('=')
             {
-                return Some(token.to_string());
+                return Some(held.to_string());
             }
         }
     }
     None
 }
 
+/// The mark that the device of the request keeps.
+fn mark_of(headers: &HeaderMap) -> Option<String> {
+    cookie_of(headers, MARK_COOKIE).filter(|mark| sign_in::is_token(mark))
+}
+
 /// Tells the device to keep the token for as long as a session lasts.
 fn keep(app: &App, token: &str) -> HeaderValue {
-    cookie(app, token, SESSION_LASTS)
+    cookie(app, COOKIE, token, SESSION_LASTS, "")
 }
 
 /// Tells the device to drop the token.
 fn forget(app: &App) -> HeaderValue {
-    cookie(app, "", 0)
+    cookie(app, COOKIE, "", 0, "")
 }
 
-/// The cookie with the token, kept for `seconds`. The device shows it to
-/// this server only, over HTTPS when the readers come over it, and keeps it
-/// from the scripts of a page.
-fn cookie(app: &App, token: &str, seconds: i64) -> HeaderValue {
+/// Tells the device to keep its mark. At the public address it shows the mark
+/// to the names under that address too, so that a second server there knows
+/// the device by the same one.
+fn keep_mark(app: &App, headers: &HeaderMap, mark: &str) -> HeaderValue {
+    let host = headers
+        .get(header::HOST)
+        .and_then(|host| host.to_str().ok());
+    let name = host.map(name_of).unwrap_or_default();
+    let domain = match &app.address {
+        Some(address) if address.name == name => format!("; Domain={name}"),
+        _ => String::new(),
+    };
+    cookie(app, MARK_COOKIE, mark, MARK_LASTS, &domain)
+}
+
+/// A cookie that is kept for `seconds`. The device shows it over HTTPS only
+/// when the readers come over it, and keeps it from the scripts of a page.
+/// Without a `domain` it goes to this server alone.
+fn cookie(app: &App, name: &str, held: &str, seconds: i64, domain: &str) -> HeaderValue {
     let secure = app.address.as_ref().is_some_and(|a| a.secure);
     let https_only = if secure { "; Secure" } else { "" };
-    let cookie =
-        format!("{COOKIE}={token}; Max-Age={seconds}; Path=/; HttpOnly; SameSite=Lax{https_only}");
+    let cookie = format!(
+        "{name}={held}; Max-Age={seconds}{domain}; Path=/; HttpOnly; SameSite=Lax{https_only}"
+    );
     HeaderValue::from_str(&cookie).expect("a token is letters and digits")
 }
 
-/// The answer to a device that is now signed in, or signed out: 204 No
-/// Content with the cookie.
-fn answer_with_cookie(cookie: HeaderValue) -> Response {
-    (StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response()
+/// The answer to a device that is now signed out: 204 No Content, and the
+/// token goes.
+fn signed_out(app: &App) -> Response {
+    (StatusCode::NO_CONTENT, [(header::SET_COOKIE, forget(app))]).into_response()
 }
 
-/// What to call the device of the request in the list of the reader's devices.
-fn device_of(headers: &HeaderMap) -> String {
+/// The device of the request at its sign-in, with a new token and with the
+/// mark that it has or a new one, and the answer that tells it to keep both.
+fn arrival(app: &App, headers: &HeaderMap) -> (Arrival, Response) {
+    let token = sign_in::new_token();
+    let mark = mark_of(headers).unwrap_or_else(sign_in::new_token);
     let user_agent = headers
         .get(header::USER_AGENT)
         .and_then(|value| value.to_str().ok());
-    sign_in::device(user_agent.unwrap_or(""))
+    let arrival = Arrival {
+        token_hash: sign_in::token_hash(&token),
+        mark_hash: sign_in::token_hash(&mark),
+        kind: sign_in::device(user_agent.unwrap_or("")),
+    };
+    let cookies = AppendHeaders([
+        (header::SET_COOKIE, keep(app, &token)),
+        (header::SET_COOKIE, keep_mark(app, headers, &mark)),
+    ]);
+    (arrival, (StatusCode::NO_CONTENT, cookies).into_response())
 }
 
 /// A password as the reader typed it.
@@ -172,32 +213,52 @@ pub async fn sign_in_with_password(
     };
     app.sign_in_tries.reset(&key);
 
-    let token = sign_in::new_token();
-    let token_hash = sign_in::token_hash(&token);
-    let device = device_of(&headers);
+    let (arrival, answer) = arrival(&app, &headers);
     app.store
-        .run(move |store| store.sign_in(reader, &token_hash, &device, now))
+        .run(move |store| store.sign_in(reader, &arrival, now))
         .await?;
-    Ok(answer_with_cookie(keep(&app, &token)))
+    Ok(answer)
 }
 
 pub async fn sign_out(State(app): Shared, me: Session) -> Result<Response, Error> {
     app.store
-        .run(move |store| store.sign_out(me.reader, me.id))
+        .run(move |store| store.sign_out(me.reader, me.device))
         .await?;
-    Ok(answer_with_cookie(forget(&app)))
+    Ok(signed_out(&app))
 }
 
 pub async fn sign_out_everywhere(State(app): Shared, me: Session) -> Result<Response, Error> {
     app.store
         .run(move |store| store.sign_out_everywhere(me.reader))
         .await?;
-    Ok(answer_with_cookie(forget(&app)))
+    Ok(signed_out(&app))
 }
 
 pub async fn sign_out_device(State(app): Shared, me: Session, Path(id): Path<i64>) -> Done {
     app.store
         .run(move |store| store.sign_out(me.reader, id))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct DeviceName {
+    name: String,
+}
+
+/// Names a device. An empty name takes the name away.
+pub async fn name_device(
+    State(app): Shared,
+    me: Session,
+    Path(id): Path<i64>,
+    Json(typed): Json<DeviceName>,
+) -> Done {
+    let name = match typed.name.trim() {
+        "" => None,
+        given => Some(checked_name(given)?),
+    };
+    app.store
+        .run(move |store| store.name_device(me.reader, id, name.as_deref()))
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -343,23 +404,20 @@ pub async fn accept(
     }
 
     let password_hash = sign_in::password_hash(password).await;
-    let token = sign_in::new_token();
-    let session_hash = sign_in::token_hash(&token);
-    let device = device_of(&headers);
+    let (arrival, answer) = arrival(&app, &headers);
     app.store
         .run(move |store| {
             store.accept(
                 &invitation_hash,
                 name.as_deref(),
                 &password_hash,
-                &session_hash,
-                &device,
+                &arrival,
                 now,
             )
         })
         .await
         .map_err(invitation_error)?;
-    Ok(answer_with_cookie(keep(&app, &token)))
+    Ok(answer)
 }
 
 #[cfg(test)]
@@ -368,8 +426,9 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+    use crate::address::Address;
     use crate::testing::{
-        OWNER, call, call_as, no_pictures, refused, server, server_with, site_with_feed,
+        OWNER, arrived, call, call_as, no_pictures, refused, server, server_with, site_with_feed,
     };
 
     /// Invites a reader as the owner and gives the token of the invitation.
@@ -409,8 +468,8 @@ mod tests {
         let (used, left) = (now() - 2 * DAY, now() - store::SESSION_LASTS);
         store
             .run(move |store| {
-                store.sign_in(1, &sign_in::token_hash("used"), "Tests", used)?;
-                store.sign_in(1, &sign_in::token_hash("left"), "Tests", left)
+                store.sign_in(1, &arrived("used"), used)?;
+                store.sign_in(1, &arrived("left"), left)
             })
             .await
             .unwrap();
@@ -678,6 +737,62 @@ mod tests {
         let signed_out = call_as(&mac, Method::DELETE, everywhere, Value::Null).await;
         assert_eq!(signed_out.status, 204);
         assert_eq!(account_of(mac).await.status, 401);
+    }
+
+    #[tokio::test]
+    async fn a_device_has_one_row_and_a_name() {
+        let address = Address::parse("https://reader.example").unwrap();
+        let (api, _) = server_with(no_pictures(), Some(address)).await;
+        let hers = ada(&api).await;
+        let http = reqwest::Client::new();
+        // Signs Ada in with the cookies, and gives the cookies of the answer.
+        let sign_in = |host: &'static str, cookies: String| {
+            let typed = json!({ "name": "Ada", "password": "a long password" });
+            let request = http.post(format!("{api}/api/sign-in")).header("host", host);
+            let request = request.header("cookie", cookies);
+            let request = request.header("content-type", "application/json");
+            async move {
+                let answer = request.body(typed.to_string()).send().await.unwrap();
+                let set = answer.headers().get_all("set-cookie").iter();
+                let set: Vec<String> = set.map(|c| c.to_str().unwrap().into()).collect();
+                assert_eq!(set.len(), 2, "{set:?}");
+                set
+            }
+        };
+        let devices = || async {
+            let account = format!("{api}/api/account");
+            let account = call_as(&hers, Method::GET, account, Value::Null).await;
+            account.json["devices"].as_array().unwrap().clone()
+        };
+
+        let first = sign_in("reader.example", String::new()).await;
+        let mark = first[1].split(';').next().unwrap().to_string();
+        assert!(mark.starts_with("device="), "{mark}");
+        assert!(first[1].contains("; Domain=reader.example; "), "{first:?}");
+        assert!(!first[0].contains("Domain"), "{first:?}");
+        assert_eq!(devices().await.len(), 2);
+        // The same device again, at another address of the server.
+        let again = sign_in("localhost", format!("theme=dark; {mark}")).await;
+        assert!(again[1].starts_with(&format!("{mark};")), "{again:?}");
+        assert!(!again[1].contains("Domain"), "{again:?}");
+        assert_eq!(devices().await.len(), 2);
+        // A mark that the server cannot have made is none.
+        let made = sign_in("localhost", "device=mine".into()).await;
+        assert!(!made[1].starts_with("device=mine"), "{made:?}");
+        assert_eq!(devices().await.len(), 3);
+
+        let id = devices().await[0]["id"].clone();
+        let device = format!("{api}/api/devices/{id}");
+        let name = |token: &str, name: &str| {
+            let name = json!({ "name": name });
+            call_as(token.to_string(), Method::PATCH, device.clone(), name)
+        };
+        assert_eq!(name(&hers, " Work ").await.status, 204);
+        assert_eq!(devices().await[0]["name"], "Work");
+        assert_eq!(name(&hers, &"x".repeat(101)).await.status, 400);
+        assert_eq!(name(OWNER, "Mine").await.status, 404);
+        assert_eq!(name(&hers, " ").await.status, 204);
+        assert_eq!(devices().await[0]["name"], Value::Null);
     }
 
     #[tokio::test]

@@ -95,9 +95,13 @@ export const test = base.extend<{ reader: Reader }>({
     const now = Math.floor(Date.now() / 1000);
     // The owner has the id 1 and is signed in on the browser of the test. No password fits theirs.
     db.prepare("UPDATE reader SET name = 'Owner', name_key = 'owner', password = '' WHERE id = 1").run();
-    db.prepare(
-      "INSERT INTO session (reader_id, token_hash, device, created_at, used_at) VALUES (1, ?, 'The test', ?, ?)",
-    ).run(createHash("sha256").update(TOKEN).digest("hex"), now, now);
+    db.prepare("INSERT INTO device (id, reader_id, mark_hash, kind, used_at) VALUES (1, 1, '', 'The test', ?)").run(
+      now,
+    );
+    db.prepare("INSERT INTO session (device_id, token_hash, used_at) VALUES (1, ?, ?)").run(
+      createHash("sha256").update(TOKEN).digest("hex"),
+      now,
+    );
     const session = { name: "session", value: TOKEN, url };
     await context.addCookies([session]);
     const devices: BrowserContext[] = [];

@@ -26,6 +26,11 @@ const PAUSE: i64 = 15 * 60;
 /// most this many are made at once, whoever asks.
 static TURNS: Semaphore = Semaphore::const_new(2);
 
+/// Whether the text is one that `new_token` could have made.
+pub fn is_token(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 /// A token that nobody can guess, for a device or an invitation to keep.
 pub fn new_token() -> String {
     let mut bytes = [0u8; 32];
@@ -201,7 +206,7 @@ mod tests {
     #[test]
     fn tokens_differ_and_have_one_hash_each() {
         let (one, other) = (new_token(), new_token());
-        assert_eq!(one.len(), 64);
+        assert!(is_token(&one) && !is_token(&one[1..]) && !is_token(&one.replace(&one[..1], ";")));
         assert_ne!(one, other);
         assert_eq!(token_hash(&one), token_hash(&one));
         assert_ne!(token_hash(&one), token_hash(&other));

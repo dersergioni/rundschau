@@ -1,9 +1,10 @@
 //! The readers, the devices they are signed in on, and the invitations.
 //!
-//! A device keeps a token and shows it with every request. The file holds
-//! the hash of the token, from which the token cannot be made.
+//! A device keeps a token and shows it with every request, and a mark by which
+//! it is known again at its next sign-in. The file holds the hashes of both,
+//! from which they cannot be made.
 
-use rusqlite::{Connection, OptionalExtension, named_params, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, named_params, params};
 use serde::Serialize;
 
 use super::folders::DEFAULT_FOLDER;
@@ -12,7 +13,11 @@ use super::{Error, Result, Store, found, name_taken};
 /// A session ends after this many seconds without use.
 pub const SESSION_LASTS: i64 = 90 * 24 * 60 * 60;
 /// The use of a session is noted once in this many seconds.
-const NOTED_EVERY: i64 = 24 * 60 * 60;
+const NOTED_EVERY: i64 = 60 * 60;
+/// A device keeps its mark for this many seconds after its last use, the
+/// longest that browsers keep a cookie, and the file the name that the reader
+/// has given it.
+pub const MARK_LASTS: i64 = 400 * 24 * 60 * 60;
 
 /// What tells a name from another: names that differ only in the case of
 /// their letters are one name.
@@ -23,8 +28,8 @@ pub fn name_key(name: &str) -> String {
 /// The reader of a request, and the session that it came with.
 #[derive(Clone, Copy)]
 pub struct Session {
-    pub id: i64,
     pub reader: i64,
+    pub device: i64,
     pub is_owner: bool,
     /// The use was noted just now, and the session lasts its full time
     /// again: the device has to keep its token as long.
@@ -38,11 +43,20 @@ pub struct Invited {
     pub name: Option<String>,
 }
 
+/// What a device brings to a sign-in: the hashes of the token that it is
+/// about to keep and of its mark, and what it is, such as "Safari on Mac".
+pub struct Arrival {
+    pub token_hash: String,
+    pub mark_hash: String,
+    pub kind: String,
+}
+
 #[derive(Serialize)]
 pub struct Device {
     pub id: i64,
-    pub device: String,
-    pub created_at: i64,
+    pub kind: String,
+    /// What the reader calls it, when they have named it.
+    pub name: Option<String>,
     pub used_at: i64,
     /// The device that asks.
     pub current: bool,
@@ -91,57 +105,84 @@ impl Store {
     }
 
     /// Signs a device in.
-    pub fn sign_in(&mut self, reader: i64, token_hash: &str, device: &str, now: i64) -> Result<()> {
-        // The sessions that have expired go, those of every reader.
-        self.conn.execute(
+    pub fn sign_in(&mut self, reader: i64, arrival: &Arrival, now: i64) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        // What has expired goes, of every reader.
+        tx.execute(
             "DELETE FROM session WHERE used_at <= ?1",
             [now - SESSION_LASTS],
         )?;
-        add_session(&self.conn, reader, token_hash, device, now)?;
+        tx.execute(
+            "DELETE FROM device WHERE used_at <= ?1
+             AND NOT EXISTS (SELECT 1 FROM session WHERE device_id = device.id)",
+            [now - MARK_LASTS],
+        )?;
+        add_session(&tx, reader, arrival, now)?;
+        tx.commit()?;
         Ok(())
     }
 
     /// The session of a token, when it has not expired.
     pub fn session(&mut self, token_hash: &str, now: i64) -> Result<Option<Session>> {
         let mut query = self.conn.prepare_cached(
-            "SELECT s.id, s.reader_id, r.is_owner, s.used_at
-             FROM session s JOIN reader r ON r.id = s.reader_id
+            "SELECT s.id, d.reader_id, d.id, r.is_owner, s.used_at
+             FROM session s JOIN device d ON d.id = s.device_id
+             JOIN reader r ON r.id = d.reader_id
              WHERE s.token_hash = ?1 AND s.used_at > ?2",
         )?;
-        let found: Option<(i64, i64, bool, i64)> = query
+        let found: Option<(i64, i64, i64, bool, i64)> = query
             .query_row(params![token_hash, now - SESSION_LASTS], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
             })
             .optional()?;
-        let Some((id, reader, is_owner, used_at)) = found else {
+        let Some((id, reader, device, is_owner, used_at)) = found else {
             return Ok(None);
         };
         let renewed = now - used_at >= NOTED_EVERY;
         if renewed {
             self.conn
                 .execute("UPDATE session SET used_at = ?2 WHERE id = ?1", [id, now])?;
+            self.conn.execute(
+                "UPDATE device SET used_at = ?2 WHERE id = ?1",
+                [device, now],
+            )?;
         }
         Ok(Some(Session {
-            id,
             reader,
+            device,
             is_owner,
             renewed,
         }))
     }
 
-    /// Signs one device of the reader out.
-    pub fn sign_out(&mut self, reader: i64, session: i64) -> Result<()> {
+    /// Signs one device of the reader out, at every address of the server.
+    pub fn sign_out(&mut self, reader: i64, device: i64) -> Result<()> {
         let removed = self.conn.execute(
-            "DELETE FROM session WHERE reader_id = ?1 AND id = ?2",
-            [reader, session],
+            "DELETE FROM session
+             WHERE device_id = (SELECT id FROM device WHERE id = ?2 AND reader_id = ?1)",
+            [reader, device],
         )?;
         found(removed)
     }
 
     pub fn sign_out_everywhere(&mut self, reader: i64) -> Result<()> {
-        self.conn
-            .execute("DELETE FROM session WHERE reader_id = ?1", [reader])?;
-        Ok(())
+        end_sessions(&self.conn, reader, None)
+    }
+
+    /// Gives a device the name by which the reader knows it. Without one it is
+    /// called by its kind.
+    pub fn name_device(&mut self, reader: i64, device: i64, name: Option<&str>) -> Result<()> {
+        let named = self.conn.execute(
+            "UPDATE device SET name = ?3 WHERE reader_id = ?1 AND id = ?2",
+            params![reader, device, name],
+        )?;
+        found(named)
     }
 
     pub fn account(&self, session: Session, now: i64) -> Result<Account> {
@@ -168,17 +209,20 @@ impl Store {
     /// used first.
     fn devices(&self, session: Session, now: i64) -> Result<Vec<Device>> {
         let mut query = self.conn.prepare_cached(
-            "SELECT id, device, created_at, used_at FROM session
-             WHERE reader_id = ?1 AND used_at > ?2 ORDER BY used_at DESC, id DESC",
+            "SELECT id, kind, name, used_at FROM device
+             WHERE reader_id = ?1 AND EXISTS (
+                 SELECT 1 FROM session WHERE device_id = device.id AND used_at > ?2
+             )
+             ORDER BY used_at DESC, id DESC",
         )?;
         let rows = query.query_map([session.reader, now - SESSION_LASTS], |row| {
             let id = row.get(0)?;
             Ok(Device {
                 id,
-                device: row.get(1)?,
-                created_at: row.get(2)?,
+                kind: row.get(1)?,
+                name: row.get(2)?,
                 used_at: row.get(3)?,
-                current: id == session.id,
+                current: id == session.device,
             })
         })?;
         let devices: Vec<Device> = rows.collect::<rusqlite::Result<_>>()?;
@@ -209,10 +253,7 @@ impl Store {
             "UPDATE reader SET password = ?2 WHERE id = ?1",
             params![session.reader, password_hash],
         )?;
-        tx.execute(
-            "DELETE FROM session WHERE reader_id = ?1 AND id <> ?2",
-            [session.reader, session.id],
-        )?;
+        end_sessions(&tx, session.reader, Some(session.device))?;
         tx.execute(
             "DELETE FROM invitation WHERE reader_id = ?1",
             [session.reader],
@@ -264,8 +305,7 @@ impl Store {
         token_hash: &str,
         name: Option<&str>,
         password_hash: &str,
-        session_hash: &str,
-        device: &str,
+        arrival: &Arrival,
         now: i64,
     ) -> Result<()> {
         let tx = self.conn.transaction()?;
@@ -283,8 +323,8 @@ impl Store {
             params![reader, password_hash],
         )?;
         tx.execute("DELETE FROM invitation WHERE reader_id = ?1", [reader])?;
-        tx.execute("DELETE FROM session WHERE reader_id = ?1", [reader])?;
-        add_session(&tx, reader, session_hash, device, now)?;
+        end_sessions(&tx, reader, None)?;
+        add_session(&tx, reader, arrival, now)?;
         tx.commit()?;
         Ok(())
     }
@@ -310,8 +350,9 @@ impl Store {
             "DELETE FROM source_tag WHERE source_id IN (SELECT id FROM source WHERE reader_id = ?1)",
             [id],
         )?;
+        end_sessions(&tx, id, None)?;
         for theirs in [
-            "session",
+            "device",
             "invitation",
             "bookmark",
             "opened",
@@ -354,22 +395,36 @@ impl Store {
     }
 }
 
-fn add_session(
-    conn: &Connection,
-    reader: i64,
-    token_hash: &str,
-    device: &str,
-    now: i64,
-) -> Result<()> {
-    conn.execute(
-        "INSERT INTO session (reader_id, token_hash, device, created_at, used_at)
-         VALUES (:reader, :token_hash, :device, :now, :now)",
+/// Signs the device in: the one with the mark, or a new one.
+fn add_session(tx: &Transaction, reader: i64, arrival: &Arrival, now: i64) -> Result<()> {
+    let device: i64 = tx.query_row(
+        "INSERT INTO device (reader_id, mark_hash, kind, used_at)
+         VALUES (:reader, :mark_hash, :kind, :now)
+         ON CONFLICT (reader_id, mark_hash)
+         DO UPDATE SET kind = excluded.kind, used_at = excluded.used_at
+         RETURNING id",
         named_params! {
             ":reader": reader,
-            ":token_hash": token_hash,
-            ":device": device,
+            ":mark_hash": arrival.mark_hash,
+            ":kind": arrival.kind,
             ":now": now,
         },
+        |row| row.get(0),
+    )?;
+    tx.execute(
+        "INSERT INTO session (device_id, token_hash, used_at) VALUES (?1, ?2, ?3)",
+        params![device, arrival.token_hash, now],
+    )?;
+    Ok(())
+}
+
+/// Signs the reader out on every device, or on every one but `kept`.
+fn end_sessions(conn: &Connection, reader: i64, kept: Option<i64>) -> Result<()> {
+    conn.execute(
+        "DELETE FROM session WHERE device_id IN (
+             SELECT id FROM device WHERE reader_id = ?1 AND id IS NOT ?2
+         )",
+        params![reader, kept],
     )?;
     Ok(())
 }
@@ -398,13 +453,26 @@ mod tests {
 
     const SAFARI: &str = "Safari on Mac";
 
+    /// A sign-in with the token on a device whose mark is the token too.
+    fn on(token: &str) -> Arrival {
+        again_on(token, token, SAFARI)
+    }
+
+    fn again_on(mark: &str, token: &str, kind: &str) -> Arrival {
+        Arrival {
+            token_hash: token.into(),
+            mark_hash: mark.into(),
+            kind: kind.into(),
+        }
+    }
+
     /// A store without sources whose owner has come as Ben, signed in with
     /// the token "mac".
     fn signed_in_owner() -> (Store, i64) {
         let mut s = Store::open(":memory:").unwrap();
         let owner = s.owner_to_come().unwrap().unwrap();
         s.invite_again(owner, "first", NOW + 10).unwrap();
-        s.accept("first", Some("Ben"), "hash", "mac", SAFARI, NOW)
+        s.accept("first", Some("Ben"), "hash", &on("mac"), NOW)
             .unwrap();
         (s, owner)
     }
@@ -426,9 +494,9 @@ mod tests {
             Err(Error::NotFound)
         ));
 
-        let nameless = s.accept("second", None, "hash", "mac", SAFARI, NOW);
+        let nameless = s.accept("second", None, "hash", &on("mac"), NOW);
         assert!(matches!(nameless, Err(Error::NameNeeded)));
-        s.accept("second", Some("Ben"), "hash", "mac", SAFARI, NOW)
+        s.accept("second", Some("Ben"), "hash", &on("mac"), NOW)
             .unwrap();
         assert!(matches!(s.invited("second", NOW), Err(Error::NotFound)));
         assert_eq!(s.owner_to_come().unwrap(), None);
@@ -446,9 +514,9 @@ mod tests {
         let (mut s, owner) = signed_in_owner();
         let guest = s.invite("guest", NOW + 10).unwrap();
         assert_eq!(s.reader_and_password("Ада").unwrap(), None);
-        let taken = s.accept("guest", Some("BEN"), "hash", "phone", SAFARI, NOW);
+        let taken = s.accept("guest", Some("BEN"), "hash", &on("phone"), NOW);
         assert!(matches!(taken, Err(Error::ReaderNameTaken)));
-        s.accept("guest", Some("Ада"), "hers", "phone", SAFARI, NOW)
+        s.accept("guest", Some("Ада"), "hers", &on("phone"), NOW)
             .unwrap();
         assert!(!s.session("phone", NOW).unwrap().unwrap().is_owner);
         let folders = s.folders(guest).unwrap();
@@ -460,7 +528,7 @@ mod tests {
             s.invited("again", NOW).unwrap().name.as_deref(),
             Some("Ада")
         );
-        s.accept("again", Some("Another"), "new", "tablet", SAFARI, NOW)
+        s.accept("again", Some("Another"), "new", &on("tablet"), NOW)
             .unwrap();
         assert!(s.session("phone", NOW).unwrap().is_none());
         assert_eq!(
@@ -468,7 +536,7 @@ mod tests {
             Some((guest, "new".into()))
         );
         let third = s.invite("third", NOW + 10).unwrap();
-        let taken = s.accept("third", Some("АДА"), "hash", "phone", SAFARI, NOW);
+        let taken = s.accept("third", Some("АДА"), "hash", &on("phone"), NOW);
         assert!(matches!(taken, Err(Error::ReaderNameTaken)));
         s.remove_reader(third).unwrap();
 
@@ -506,15 +574,15 @@ mod tests {
     #[test]
     fn devices_are_signed_out_one_by_one_and_by_a_new_password() {
         let (mut s, owner) = signed_in_owner();
-        s.sign_in(owner, "phone", "Safari on iPhone", NOW + 1)
-            .unwrap();
-        s.sign_in(owner, "tablet", "Safari on iPad", NOW + 2)
-            .unwrap();
+        let phone = again_on("phone", "phone", "Safari on iPhone");
+        s.sign_in(owner, &phone, NOW + 1).unwrap();
+        let tablet = again_on("tablet", "tablet", "Safari on iPad");
+        s.sign_in(owner, &tablet, NOW + 2).unwrap();
         let mine = s.session("mac", NOW + 3).unwrap().unwrap();
         let devices = |s: &Store| -> Vec<(String, bool)> {
             let account = s.account(mine, NOW + 3).unwrap();
             let devices = account.devices.into_iter();
-            devices.map(|d| (d.device, d.current)).collect()
+            devices.map(|d| (d.kind, d.current)).collect()
         };
         assert_eq!(
             devices(&s),
@@ -527,10 +595,10 @@ mod tests {
 
         let phone = s.session("phone", NOW + 3).unwrap().unwrap();
         assert!(matches!(
-            s.sign_out(owner + 1, phone.id),
+            s.sign_out(owner + 1, phone.device),
             Err(Error::NotFound)
         ));
-        s.sign_out(owner, phone.id).unwrap();
+        s.sign_out(owner, phone.device).unwrap();
         assert!(s.session("phone", NOW + 3).unwrap().is_none());
 
         s.invite_again(owner, "forgotten", NOW + 10).unwrap();
@@ -541,6 +609,50 @@ mod tests {
 
         s.sign_out_everywhere(owner).unwrap();
         assert!(s.session("mac", NOW + 3).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_device_is_known_again_by_its_mark_and_keeps_its_name() {
+        let (mut s, owner) = signed_in_owner();
+        let devices = |s: &mut Store, token: &str, now| -> Vec<(String, Option<String>, i64)> {
+            let session = s.session(token, now).unwrap().unwrap();
+            let devices = s.account(session, now).unwrap().devices.into_iter();
+            devices.map(|d| (d.kind, d.name, d.used_at)).collect()
+        };
+        // Another computer with the same browser is another device.
+        s.sign_in(owner, &on("work"), NOW + 1).unwrap();
+        assert_eq!(devices(&mut s, "mac", NOW + 1).len(), 2);
+        let work = s.session("work", NOW + 1).unwrap().unwrap().device;
+        assert!(matches!(
+            s.name_device(owner + 1, work, Some("Work")),
+            Err(Error::NotFound)
+        ));
+        s.name_device(owner, work, Some("Work")).unwrap();
+
+        // A second sign-in there adds no device, and a sign-out ends both.
+        let again = again_on("work", "beta", "Chrome on Mac");
+        s.sign_in(owner, &again, NOW + 2).unwrap();
+        let named = ("Chrome on Mac".to_string(), Some("Work".into()), NOW + 2);
+        let mac = (SAFARI.to_string(), None, NOW);
+        assert_eq!(devices(&mut s, "mac", NOW + 2), [named, mac.clone()]);
+        s.sign_out(owner, work).unwrap();
+        for token in ["work", "beta"] {
+            assert!(s.session(token, NOW + 2).unwrap().is_none());
+        }
+        assert_eq!(devices(&mut s, "mac", NOW + 2), [mac]);
+
+        // Its name waits for it as long as its mark lasts.
+        let last = NOW + 2 + MARK_LASTS;
+        s.sign_in(owner, &again_on("work", "late", SAFARI), last - 1)
+            .unwrap();
+        assert_eq!(devices(&mut s, "late", last - 1)[0].1, Some("Work".into()));
+        s.name_device(owner, work, None).unwrap();
+        assert_eq!(devices(&mut s, "late", last - 1)[0].1, None);
+        s.name_device(owner, work, Some("Work")).unwrap();
+        s.sign_out(owner, work).unwrap();
+        let later = last - 1 + MARK_LASTS;
+        s.sign_in(owner, &on("work"), later).unwrap();
+        assert_eq!(devices(&mut s, "work", later)[0].1, None);
     }
 
     #[test]
@@ -634,7 +746,7 @@ mod tests {
         s.mark_seen(GUEST, &[id(&s, "a4")]).unwrap();
         s.bookmark(GUEST, id(&s, "a4"), later).unwrap();
         s.mark_opened(GUEST, id(&s, "a4")).unwrap();
-        s.sign_in(GUEST, "token", "Safari on Mac", later).unwrap();
+        s.sign_in(GUEST, &on("token"), later).unwrap();
         s.tag_source(GUEST, 2, "Video", true).unwrap();
         let rule = crate::words::hidden("a4").unwrap();
         s.add_hide_rule(GUEST, "a4", &rule).unwrap();
@@ -643,7 +755,7 @@ mod tests {
         s.remove_reader(GUEST).unwrap();
         assert!(matches!(s.remove_reader(GUEST), Err(Error::NotFound)));
         for theirs in [
-            "session",
+            "device",
             "invitation",
             "bookmark",
             "opened",

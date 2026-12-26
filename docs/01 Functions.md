@@ -78,7 +78,7 @@ It is not a public service: nobody signs up, and every choice here serves the on
 
 - Each reader has sources, folders, a timeline with its seen marks, bookmarks and the marks of the opened articles of their own, and sees nothing of another reader.
 - A reader signs in with a name and a password, once on each device. Names that differ only in the case of their letters are one name. The device stays signed in while it is used, and for 90 days after its last use.
-- On the account page a reader changes the password, which signs the other devices out, sees the devices that are signed in, and signs out one of them or all.
+- On the account page a reader changes the password, which signs the other devices out, sees the devices that are signed in, and signs out one of them or all. Each device has one row, however often it has signed in, with the time of its last use. The reader can give it a name, by which two computers with the same browser are told apart, and the name stays when the device signs out and in again. A browser counts as a device: another browser on the same computer is another one, and so is a private window or a browser whose data of the site was cleared.
 - The server has an owner, its first reader. The owner invites a reader with a link that holds once, for a week, and the new reader chooses a name and a password there. There is no other way in.
 - The owner gives a reader who has forgotten the password a link for a new one, and removes a reader with all that is theirs.
 

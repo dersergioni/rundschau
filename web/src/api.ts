@@ -102,7 +102,8 @@ export type Sources = {
 export type HideRule = { id: number; words: string };
 
 /** A device on which the reader is signed in. */
-export type Device = { id: number; device: string; created_at: number; used_at: number; current: boolean };
+/** A device that is signed in: what it is, such as "Safari on Mac", and what the reader calls it, if anything. */
+export type Device = { id: number; kind: string; name: string | null; used_at: number; current: boolean };
 /** A reader, as the owner sees them. The name is null until the reader takes up the invitation. */
 export type Person = { id: number; name: string | null; is_owner: boolean };
 export type Account = { name: string; is_owner: boolean; devices: Device[]; readers: Person[] };

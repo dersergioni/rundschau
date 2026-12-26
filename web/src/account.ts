@@ -1,12 +1,12 @@
-import { Account, Device, Invitation, Person, ask, post, put, remove } from "./api.js";
+import { Account, Device, Invitation, Person, ask, patch, post, put, remove } from "./api.js";
 import { button, element, failed, listRow, outcome, redraw } from "./dom.js";
 import { field, form, newPassword } from "./door.js";
 import { say, sayIfKnown } from "./language.js";
 import type { Frame } from "./shell.js";
 import { when } from "./time.js";
 
-/** The name of a device as the server gives it, such as "Chrome on Mac", in the language of the interface. */
-function deviceName(name: string): string {
+/** What a device is, such as "Chrome on Mac", in the language of the interface. */
+function kindOf(name: string): string {
   const [, browser, system] = name.match(/^(.+) on (.+)$/) ?? [];
   return browser ? say("{browser} on {system}", { browser: sayIfKnown(browser), system }) : sayIfKnown(name);
 }
@@ -23,6 +23,8 @@ export function showAccount(frame: Frame): void {
   const note = outcome("note");
 
   let account: Account | null = null;
+  // The device that shows its name as a field.
+  let naming: number | null = null;
   // The reader whom the owner is asked to confirm the removal of.
   let removing: number | null = null;
   // The link that the owner has just made, and whom it is for.
@@ -66,21 +68,43 @@ export function showAccount(frame: Frame): void {
 
   function device(d: Device): HTMLLIElement {
     const li = listRow(d.id);
+    const kind = kindOf(d.kind);
+    if (naming === d.id) {
+      li.append(nameForm(d, kind));
+      return li;
+    }
+    const name = d.name ?? kind;
+    const used = say("last used {when}", { when: when(d.used_at) });
     const signOut = () => void (d.current ? leave(post("/api/sign-out")) : act(remove(`/api/devices/${d.id}`)));
+    const rename = () => {
+      naming = d.id;
+      draw();
+      devices.querySelector("input")?.select();
+    };
+    const buttons = element("div", "row");
+    buttons.append(button(say("Rename"), rename), button(say("Sign out"), signOut));
     li.append(
-      element(
-        "p",
-        "",
-        d.current ? say("{device}, this device", { device: deviceName(d.device) }) : deviceName(d.device),
-      ),
-      element(
-        "span",
-        "address",
-        say("signed in {when}, last used {used}", { when: when(d.created_at), used: when(d.used_at) }),
-      ),
-      button(say("Sign out"), signOut),
+      element("p", "", d.current ? say("{device}, this device", { device: name }) : name),
+      element("span", "address", d.name === null ? used : `${kind}, ${used}`),
+      buttons,
     );
     return li;
+  }
+
+  /** The name of a device to change. An empty one gives the device back what it is as its name. */
+  function nameForm(d: Device, kind: string): HTMLFormElement {
+    const name = element("input");
+    name.value = d.name ?? "";
+    name.placeholder = kind;
+    name.setAttribute("aria-label", say("Name of the device"));
+    const done = element("form", "row");
+    done.append(name, element("button", "main", say("Done")));
+    done.onsubmit = (e) => {
+      e.preventDefault();
+      naming = null;
+      void act(patch(`/api/devices/${d.id}`, { name: name.value }));
+    };
+    return done;
   }
 
   async function makeLink(invitation: Promise<Invitation>, name: string | null): Promise<void> {

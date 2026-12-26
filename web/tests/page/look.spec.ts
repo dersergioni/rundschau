@@ -183,7 +183,8 @@ test("a button begins where the text above it begins, and buttons side by side s
 
   await page.goto(`${reader.url}/account`);
   const edge = (await page.getByRole("heading", { name: "Devices" }).boundingBox())!.x;
-  expect(await left("Sign out")).toBe(edge);
+  expect(await left("Rename")).toBe(edge);
+  expect(await left("Sign out")).toBe((await right("Rename")) + 24);
   expect(await left("New invitation")).toBe(edge);
   expect(await left("Remove")).toBe((await right("New invitation")) + 24);
 

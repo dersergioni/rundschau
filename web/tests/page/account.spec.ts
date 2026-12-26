@@ -7,7 +7,7 @@ const button = (page: Page, name: string) => page.getByRole("button", { name, ex
 const field = (page: Page, name: string) => page.getByLabel(name, { exact: true });
 const signInShown = (page: Page) => expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
 /** The rows of the devices on the account page. */
-const devices = (page: Page) => page.locator(".item").filter({ hasText: "signed in" });
+const devices = (page: Page) => page.locator(".item").filter({ hasText: "last used" });
 
 async function newPassword(page: Page, password: string, again = password): Promise<void> {
   await field(page, "New password").fill(password);
@@ -144,6 +144,37 @@ test("a device is signed out from another, and all of them at once", async ({ br
   await signInShown(mac);
   await mac.close();
   await phone.close();
+});
+
+test("a device has one row however often it signs in, and the name that the reader gives it", async ({
+  browser,
+  reader,
+}) => {
+  const [mac, work] = [await browser.newPage(), await browser.newPage()];
+  await join(mac, await reader.invite(), "Ada");
+  await work.goto(reader.url);
+  await signIn(work, "Ada", PASSWORD);
+  await expect(work.getByRole("link", { name: "Account" })).toBeVisible();
+
+  await mac.goto(`${reader.url}/account`);
+  await expect(devices(mac)).toHaveCount(2);
+  const other = devices(mac).filter({ hasNotText: "this device" });
+  await button(mac, "Rename").and(other.getByRole("button")).click();
+  await field(mac, "Name of the device").fill("Work");
+  await button(mac, "Done").click();
+  await expect(other).toHaveText(/^Work.+ on .+, last used /);
+
+  // It signs out and in again, and is the same device.
+  await work.goto(`${reader.url}/account`);
+  await work.locator("#tools").getByRole("button", { name: "Sign out" }).click();
+  await signInShown(work);
+  await mac.reload();
+  await expect(devices(mac)).toHaveCount(1);
+  await signIn(work, "Ada", PASSWORD);
+  await expect(devices(work)).toHaveCount(2);
+  await expect(devices(work).filter({ hasText: "this device" })).toContainText("Work, this device");
+  await mac.close();
+  await work.close();
 });
 
 test("the owner gives a reader a link for a new password, and removes a reader", async ({ browser, page, reader }) => {
