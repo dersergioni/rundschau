@@ -1,11 +1,11 @@
 //! The hide rules of a reader. A rule hides the unseen entries whose
 //! headlines have its words, when it is made and when they arrive. Which
-//! entries the settings hide is told by `hidden_by_settings` in `timeline.rs`.
+//! entries the settings hide is told by `mark_by_settings` in `timeline.rs`.
 
 use rusqlite::{Connection, OptionalExtension, named_params, params};
 use serde::Serialize;
 
-use super::timeline::hidden_by_settings;
+use super::timeline::{BY_SETTINGS, mark_by_settings};
 use super::{Error, Result, Store, count_change};
 use crate::words;
 
@@ -45,7 +45,7 @@ impl Store {
         if made > 0 {
             tx.execute(
                 &format!(
-                    "UPDATE timeline SET hidden = 1
+                    "UPDATE timeline SET hidden = {BY_SETTINGS}
                      WHERE reader_id = :reader AND seen IS NULL AND hidden = 0
                        AND entry_id IN {FOUND}"
                 ),
@@ -69,20 +69,9 @@ impl Store {
             )
             .optional()?
             .ok_or(Error::NotFound)?;
-        let hidden = hidden_by_settings();
-        tx.execute(
-            &format!(
-                "UPDATE timeline SET hidden = wanted.hidden
-                 FROM (SELECT t.entry_id, {hidden} AS hidden
-                       FROM timeline t
-                       JOIN entry e ON e.id = t.entry_id
-                       JOIN reader r ON r.id = t.reader_id
-                       WHERE t.reader_id = :reader AND t.seen IS NULL AND t.hidden = 1
-                         AND t.entry_id IN {FOUND}) wanted
-                 WHERE timeline.reader_id = :reader
-                   AND timeline.entry_id = wanted.entry_id
-                   AND timeline.hidden <> wanted.hidden"
-            ),
+        mark_by_settings(
+            &tx,
+            &format!("t.seen IS NULL AND t.hidden = {BY_SETTINGS} AND t.entry_id IN {FOUND}"),
             named_params! {":reader": reader, ":query": query},
         )?;
         count_change(&tx, reader)?;

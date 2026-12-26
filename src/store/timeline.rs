@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use rusqlite::{Connection, OptionalExtension, Transaction, named_params, params};
+use rusqlite::{Connection, OptionalExtension, ToSql, Transaction, named_params, params};
 use serde::{Deserialize, Serialize};
 
 use super::sources::tags_by_source;
@@ -123,9 +123,20 @@ const HIDDEN_BY_RULE: &str = "EXISTS (SELECT 1 FROM hide_rule h
     WHERE h.reader_id = r.id
       AND EXISTS (SELECT 1 FROM headline_index WHERE headline_index MATCH h.query AND rowid = e.id))";
 
+/// The mark in `timeline.hidden` of an entry that the settings hide.
+pub(super) const BY_SETTINGS: i64 = 1;
+
 /// The mark in `timeline.hidden` of an article that another source of the
 /// reader brought before. The settings leave it as it is.
 const COPY: i64 = 2;
+
+/// Whether the link of the entry `e` tells which article it is. A link that
+/// the feed gives to several entries, as a podcast does with the page of the
+/// show, tells nothing. On a discussion site they are discussions of one
+/// article.
+const LINK_TELLS: &str = "(e.discussion_link IS NOT NULL OR NOT EXISTS
+    (SELECT 1 FROM entry again
+     WHERE again.feed_id = e.feed_id AND again.link = e.link AND again.id <> e.id))";
 
 /// The entries in the timeline of the reader `r` that bring the article of
 /// the entry `e` from another source of the reader, a removed one too.
@@ -163,15 +174,40 @@ fn found_twin() -> String {
 /// is hidden by the settings: a Short of YouTube while the reader hides the
 /// Shorts, or an unseen entry that a hide rule finds. A seen entry stays in
 /// sight.
-pub(super) fn hidden_by_settings() -> String {
+fn hidden_by_settings() -> String {
     format!("(({SHORT} AND NOT r.shorts) OR (t.seen IS NULL AND {HIDDEN_BY_RULE}))")
+}
+
+/// Gives the rows `t` of the timeline of `:reader`, with the entries `e`, that
+/// `which` chooses the mark that the settings give them.
+pub(super) fn mark_by_settings(
+    tx: &Transaction,
+    which: &str,
+    params: &[(&str, &dyn ToSql)],
+) -> Result<()> {
+    let hidden = hidden_by_settings();
+    tx.execute(
+        &format!(
+            "UPDATE timeline SET hidden = wanted.hidden
+             FROM (SELECT t.entry_id, {hidden} AS hidden
+                   FROM timeline t
+                   JOIN entry e ON e.id = t.entry_id
+                   JOIN reader r ON r.id = t.reader_id
+                   WHERE t.reader_id = :reader AND {which}) wanted
+             WHERE timeline.reader_id = :reader
+               AND timeline.entry_id = wanted.entry_id
+               AND timeline.hidden <> wanted.hidden"
+        ),
+        params,
+    )?;
+    Ok(())
 }
 
 /// How the entry `e` comes into the timeline of the reader `r`: as a copy when
 /// another source has brought its article, else as the settings have it.
 fn hidden_on_arrival() -> String {
     format!(
-        "CASE WHEN EXISTS (SELECT 1 {TWINS}) THEN {COPY}
+        "CASE WHEN {LINK_TELLS} AND EXISTS (SELECT 1 {TWINS}) THEN {COPY}
          ELSE (({SHORT} AND NOT r.shorts) OR {HIDDEN_BY_RULE}) END"
     )
 }
@@ -198,8 +234,8 @@ impl Store {
     // Timeline
 
     /// Counts the changes of what the views of the reader hold: the seen
-    /// marks, the sources with their folders and tags, and whether the
-    /// Shorts show. A page that knows an older count may show a view that
+    /// marks, the sources with their folders and tags, and what the
+    /// timelines hide. A page that knows an older count may show a view that
     /// has changed since.
     pub fn rev(&self, reader: i64) -> Result<i64> {
         let rev = self
@@ -396,19 +432,9 @@ impl Store {
             params![reader, shown],
         )?;
         count_change(&tx, reader)?;
-        let hidden = hidden_by_settings();
-        tx.execute(
-            &format!(
-                "UPDATE timeline SET hidden = wanted.hidden
-                 FROM (SELECT t.entry_id, {hidden} AS hidden
-                       FROM timeline t
-                       JOIN entry e ON e.id = t.entry_id
-                       JOIN reader r ON r.id = t.reader_id
-                       WHERE t.reader_id = :reader AND t.hidden <> {COPY} AND {SHORT}) wanted
-                 WHERE timeline.reader_id = :reader
-                   AND timeline.entry_id = wanted.entry_id
-                   AND timeline.hidden <> wanted.hidden"
-            ),
+        mark_by_settings(
+            &tx,
+            &format!("t.hidden <> {COPY} AND {SHORT}"),
             named_params! {":reader": reader},
         )?;
         tx.commit()?;
@@ -631,7 +657,7 @@ impl Store {
              WHERE headline_index MATCH :sought {IN_VIEW}
                AND (:past OR (t.seen IS NULL AND t.hidden = 0))
                AND t.hidden IS NOT {COPY}
-               AND (t.entry_id IS NOT NULL OR NOT EXISTS (SELECT 1 {twin}))
+               AND (t.entry_id IS NOT NULL OR NOT ({LINK_TELLS} AND EXISTS (SELECT 1 {twin})))
                AND (e.time, e.id) < (:time, :id)
              ORDER BY e.time DESC, e.id DESC
              LIMIT :limit"
@@ -754,21 +780,12 @@ pub(super) fn drop_unseen_of_removed(tx: &Transaction, reader: i64) -> Result<()
         // An unseen copy becomes the entry that shows its article when the
         // timeline holds no other entry of it except later copies. It then
         // takes the mark that the settings give it.
-        let hidden = hidden_by_settings();
-        tx.execute(
+        mark_by_settings(
+            tx,
             &format!(
-                "UPDATE timeline SET hidden = wanted.hidden
-                 FROM (SELECT t.entry_id, {hidden} AS hidden
-                       FROM timeline t
-                       JOIN entry e ON e.id = t.entry_id
-                       JOIN reader r ON r.id = t.reader_id
-                       WHERE t.reader_id = :reader
-                         AND t.seen IS NULL
-                         AND t.hidden = {COPY}
-                         AND NOT EXISTS (SELECT 1 {TWINS}
-                                           AND (twin_row.hidden <> {COPY}
-                                                OR twin_row.entry_id < t.entry_id))) wanted
-                 WHERE timeline.reader_id = :reader AND timeline.entry_id = wanted.entry_id"
+                "t.seen IS NULL AND t.hidden = {COPY}
+                 AND NOT EXISTS (SELECT 1 {TWINS}
+                                 AND (twin_row.hidden <> {COPY} OR twin_row.entry_id < t.entry_id))"
             ),
             named_params! {":reader": reader},
         )?;
@@ -1085,6 +1102,44 @@ mod tests {
         assert!(found(&s, "c1").is_empty());
         assert_eq!(found(&s, "c2"), ["c2"]);
         assert!(found(&s, "d1").is_empty());
+    }
+
+    #[test]
+    fn a_link_that_a_feed_gives_to_every_entry_makes_no_copies() {
+        let mut s = store();
+        // Every episode has the link of the show, and so has a2 of another source.
+        let episode = |name: &str, time: i64| {
+            let mut e = entry(name, Some(time));
+            e.link = Some("https://example.org/a2".into());
+            e
+        };
+        let show = "https://example.org/show";
+        let old = [1, 2].map(|n| episode(&format!("past{n}"), NOW - (70 + n) * HOUR));
+        let mut listed = feed(old.into());
+        listed.entries.push(episode("e1", NOW));
+        add(&mut s, show, None, &listed, NOW).unwrap();
+        assert!(unseen(&s, ALL).contains(&"e1".into()));
+        let past = words::sought("past2").unwrap();
+        assert_eq!(
+            headlines(&s.search(ME, ALL, &past, true, None).unwrap().0),
+            ["past2"]
+        );
+
+        // The entries of a discussion site with one link discuss one article.
+        let discussed = |name: &str| {
+            let mut e = episode(name, NOW);
+            e.discussion_link = Some(format!("https://example.org/{name}"));
+            e
+        };
+        let site = feed(vec![discussed("d1"), discussed("d2")]);
+        add(&mut s, "https://example.org/site", None, &site, NOW).unwrap();
+        assert_eq!(
+            unseen(&s, ALL)
+                .iter()
+                .filter(|h| h.starts_with('d'))
+                .count(),
+            0
+        );
     }
 
     #[test]
