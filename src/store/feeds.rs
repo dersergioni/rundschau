@@ -2,6 +2,7 @@
 //! picture of an entry is to be had.
 
 use std::collections::{HashMap, HashSet};
+use std::time::UNIX_EPOCH;
 
 use rusqlite::{Connection, OptionalExtension, Transaction, named_params, params};
 
@@ -47,17 +48,21 @@ impl Store {
     /// The feeds to ask now: those that a reader has as a source.
     pub fn due(&self, now: i64) -> Result<Vec<DueFeed>> {
         let sql = format!(
-            "SELECT id, feed_url, etag, last_modified FROM feed
+            "SELECT id, feed_url, etag, last_modified,
+                    (SELECT max(published_at) FROM entry WHERE feed_id = feed.id)
+             FROM feed
              WHERE next_fetch_at <= :now AND {HAS_READERS}"
         );
         let mut query = self.conn.prepare_cached(&sql)?;
         let rows = query.query_map(named_params! {":now": now}, |row| {
+            let last_modified: Option<String> = row.get(3)?;
+            let newest: Option<i64> = row.get(4)?;
             Ok(DueFeed {
                 id: row.get(0)?,
                 feed_url: row.get(1)?,
                 validators: Validators {
                     etag: row.get(2)?,
-                    last_modified: row.get(3)?,
+                    last_modified: last_modified.filter(|date| !is_before(date, newest)),
                 },
             })
         })?;
@@ -211,6 +216,18 @@ pub(super) fn reset_feed_without_readers(
         named_params! {":feed": feed, ":next_fetch_at": next_fetch_at},
     )?;
     Ok(())
+}
+
+/// True when the `Last-Modified` of a feed is before the time of its newest
+/// entry. The site does not keep such a date up, and to a request with it
+/// would go on answering that nothing has changed.
+fn is_before(last_modified: &str, newest: Option<i64>) -> bool {
+    let changed = httpdate::parse_http_date(last_modified).ok();
+    let changed = changed.and_then(|at| at.duration_since(UNIX_EPOCH).ok());
+    match (changed, newest) {
+        (Some(changed), Some(newest)) => (changed.as_secs() as i64) < newest,
+        _ => false,
+    }
 }
 
 /// Records a fetch that succeeded.
@@ -409,6 +426,8 @@ fn took_over_by_time(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
     use crate::store::View;
     use crate::store::tests::{
@@ -556,6 +575,23 @@ mod tests {
             s.due(NOW).unwrap()[0].validators.etag.as_deref(),
             Some("\"v2\"")
         );
+    }
+
+    #[test]
+    fn a_date_of_change_before_the_newest_entry_is_not_sent_back() {
+        let sent_back = |changed: i64| {
+            let mut s = store();
+            let at = UNIX_EPOCH + Duration::from_secs(changed as u64);
+            let validators = Validators {
+                etag: None,
+                last_modified: Some(httpdate::fmt_http_date(at)),
+            };
+            let news = feed(vec![entry("new", Some(NOW))]);
+            s.fetched(1, Some((&news, &validators)), NOW, NOW).unwrap();
+            s.due(NOW).unwrap()[0].validators.last_modified.is_some()
+        };
+        assert!(sent_back(NOW));
+        assert!(!sent_back(NOW - HOUR));
     }
 
     #[test]

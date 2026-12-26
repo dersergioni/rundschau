@@ -1467,6 +1467,7 @@ dependencies = [
  "feed-rs",
  "getrandom 0.4.4",
  "html-escape",
+ "httpdate",
  "image",
  "mediatype",
  "quick-xml",
