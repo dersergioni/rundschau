@@ -227,14 +227,31 @@ diff -ru a/parser/json/mod.rs b/parser/json/mod.rs
  use mediatype::{MediaTypeBuf, names};
  use url::Url;
  
-@@ -198,7 +198,54 @@
+@@ -53,14 +53,8 @@
+         });
+     }
+ 
+-    // Per the spec, any items without an author inherit the feed
+-    if !feed.authors.is_empty() {
+-        feed.entries.iter_mut().for_each(|entry| {
+-            if entry.authors.is_empty() {
+-                entry.authors.append(&mut feed.authors.clone());
+-            }
+-        });
+-    }
++    // Per the spec, an item without authors has those of the feed. They stay at the feed: a copy for each item would let
++    // a small feed with a long name and many items fill the memory.
+ 
+     Ok(feed)
+ }
+@@ -198,9 +192,56 @@
      pub favicon: Option<String>,
      pub author: Option<JsonAuthor>,
      pub authors: Option<Vec<JsonAuthor>>,
 +    #[serde(default, deserialize_with = "deserialize_items")]
      pub items: Option<Vec<JsonItem>>,
-+}
-+
+ }
+ 
 +// The first `ENTRIES_KEPT` items; the ones after them are read and dropped
 +fn deserialize_items<'de, D>(deserializer: D) -> Result<Option<Vec<JsonItem>>, D::Error>
 +where
@@ -279,9 +296,121 @@ diff -ru a/parser/json/mod.rs b/parser/json/mod.rs
 +    }
 +
 +    deserializer.deserialize_option(Items)
++}
++
+ #[derive(Debug, Deserialize)]
+ struct JsonAttachment {
+     url: String,
+diff -ru a/parser/mediarss.rs b/parser/mediarss.rs
+--- a/parser/mediarss.rs
++++ b/parser/mediarss.rs
+@@ -1,6 +1,5 @@
+ use std::cell::RefCell;
+ use std::io::BufRead;
+-use std::mem;
+ use std::time::Duration;
+ 
+ use mediatype::{MediaTypeBuf, names};
+@@ -64,53 +63,24 @@
+     }
  }
  
- #[derive(Debug, Deserialize)]
+-fn emit_media_objects(mut scope: Scope, entry: &mut Entry) {
+-    let children = mem::take(&mut scope.children);
+-
+-    // We emit a media object under these scenarios:
+-    //
+-    // 1) Content is defined at this scope. Thumbnails are attached to this content. Children are processed, with thumbnails propagating down.
+-    //      Per the spec at https://www.rssboard.org/media-rss#optional-elements - when an element appears at a shallow level, such as <channel> or <item>, it means that the element should be applied to every media object within its scope.
+-    let content_is_present = !scope.content.is_empty();
+-
+-    // 2) Thumbnails are defined at this scope and children are NOT defined. In this case we build a media object for this scope and attach the thumbnails to it.
+-    //    This tends to be summary feeds that are text heavy or summaries that link directly to a more detailed page.
+-    let thumbnails_no_children = !scope.thumbnails.is_empty() && children.is_empty();
+-
+-    // If we have content at this scope, even just thumbnails, then build a media object for it
+-    if content_is_present || thumbnails_no_children {
+-        // Build a media object for this scope
++// Emits a media object for a scope that has content or thumbnails, and one for each such scope below it.
++//
++// The spec applies the texts, credits, thumbnails and rating of a scope to the media below it. They stay at their own
++// scope here: a copy for each child would let a small feed with a long text and many groups fill the memory.
++fn emit_media_objects(scope: Scope, entry: &mut Entry) {
++    if !scope.content.is_empty() || !scope.thumbnails.is_empty() {
+         let mut media_obj = MediaObject::new(MediaObjectSource::MediaRSS);
+-        media_obj.title = scope.title.clone();
+-        media_obj.description = scope.description.clone();
+-        media_obj.thumbnails = scope.thumbnails.clone();
+-        media_obj.community = scope.community.clone();
+-        media_obj.texts = scope.texts.clone();
+-        media_obj.credits = scope.credits.clone();
+-
+-        // Propagate the rating to the content if not already set
+-        let mut pending = mem::take(&mut scope.content);
+-        if scope.rating.is_some() {
+-            pending.iter_mut().for_each(|content| {
+-                if content.rating.is_none() {
+-                    content.rating = scope.rating.clone();
+-                }
+-            });
+-        }
+-
+-        // Add this content to the media object and emit
+-        media_obj.content = pending;
++        media_obj.title = scope.title;
++        media_obj.description = scope.description;
++        media_obj.thumbnails = scope.thumbnails;
++        media_obj.community = scope.community;
++        media_obj.texts = scope.texts;
++        media_obj.credits = scope.credits;
++        media_obj.content = scope.content;
+         entry.media.push(media_obj);
+     }
+ 
+-    // Process each of the children
+-    children.into_iter().for_each(|mut child| {
+-        // Propagate this scope to the child
+-        merge_parent_scope_into_child(&scope, &mut child);
+-
+-        // Assemble the media objects on the child
+-        emit_media_objects(child, entry);
+-    });
++    scope.children.into_iter().for_each(|child| emit_media_objects(child, entry));
+ }
+ 
+ // Maximum nesting depth for MediaRSS elements (media:group, media:content)
+@@ -172,31 +142,6 @@
+     Ok(())
+ }
+ 
+-fn merge_parent_scope_into_child(parent: &Scope, child: &mut Scope) {
+-    if child.title.is_none() {
+-        child.title = parent.title.clone();
+-    }
+-    if child.community.is_none() {
+-        child.community = parent.community.clone();
+-    }
+-    if child.description.is_none() {
+-        child.description = parent.description.clone();
+-    }
+-    if child.rating.is_none() {
+-        child.rating = parent.rating.clone();
+-    }
+-
+-    if child.credits.is_empty() {
+-        child.credits = parent.credits.clone();
+-    }
+-    if child.texts.is_empty() {
+-        child.texts = parent.texts.clone();
+-    }
+-    if child.thumbnails.is_empty() {
+-        child.thumbnails = parent.thumbnails.clone();
+-    }
+-}
+-
+ // Handle "media:community"
+ fn handle_media_community<R: BufRead>(element: Element<R>) -> ParseFeedResult<Option<MediaCommunity>> {
+     let mut community = MediaCommunity::new();
 diff -ru a/parser/mod.rs b/parser/mod.rs
 --- a/parser/mod.rs
 +++ b/parser/mod.rs
@@ -404,12 +533,10 @@ diff -ru a/xml/mod.rs b/xml/mod.rs
      }
  
      /// Returns the namespace + tag name for this element
-@@ -571,22 +580,6 @@
-         buffer.push('"');
-     }
+@@ -573,21 +582,5 @@
      buffer.push('>');
--}
--
+ }
+ 
 -fn content_as_literal_markup(content: String) -> Option<String> {
 -    if content.trim().is_empty() {
 -        return None;
@@ -424,6 +551,7 @@ diff -ru a/xml/mod.rs b/xml/mod.rs
 -
 -    // It wasn't escaped, or we couldn't unescape, so just return the original content
 -    Some(content.to_string())
- }
- 
+-}
+-
  #[cfg(test)]
+ mod tests;

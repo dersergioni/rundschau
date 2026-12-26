@@ -53,14 +53,8 @@ fn convert(parser: &Parser, jf: JsonFeed) -> ParseFeedResult<Feed> {
         });
     }
 
-    // Per the spec, any items without an author inherit the feed
-    if !feed.authors.is_empty() {
-        feed.entries.iter_mut().for_each(|entry| {
-            if entry.authors.is_empty() {
-                entry.authors.append(&mut feed.authors.clone());
-            }
-        });
-    }
+    // Per the spec, an item without authors has those of the feed. They stay at the feed: a copy for each item would let
+    // a small feed with a long name and many items fill the memory.
 
     Ok(feed)
 }

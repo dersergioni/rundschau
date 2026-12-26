@@ -75,4 +75,4 @@ Once a day, and before a new version changes the schema, the server writes a cop
 
 ## Language
 
-The server is written in Rust, with tokio, axum for HTTP, reqwest for fetching, feed-rs for parsing, rusqlite for SQLite, and argon2 and sha2 for the hashes of the sign-in. feed-rs is kept in the repository with three changes: in Atom a feed with an empty or oddly typed text field is still read, and an escaped bracket in a text stays text, and in every format a feed gives its first 5000 entries at most, so that a huge feed does not take all the memory. The page is written in TypeScript without a framework.
+The server is written in Rust, with tokio, axum for HTTP, reqwest for fetching, feed-rs for parsing, rusqlite for SQLite, and argon2 and sha2 for the hashes of the sign-in. feed-rs is kept in the repository with four changes: in Atom a feed with an empty or oddly typed text field is still read, and an escaped bracket in a text stays text, and in every format a feed gives its first 5000 entries at most, and a text that stands for many entries or pictures is kept once, so that no feed takes all the memory. The page is written in TypeScript without a framework.

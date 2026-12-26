@@ -366,6 +366,27 @@ mod tests {
     }
 
     #[test]
+    fn a_long_text_is_kept_once_however_many_items_it_holds_for() {
+        let long = "t".repeat(100_000);
+        let groups = "<media:group><media:thumbnail url=\"a\"/></media:group>".repeat(30);
+        let body = rss(&format!(
+            "<item><media:title>{long}</media:title><media:thumbnail url=\"b\"/>{groups}</item>"
+        ));
+        let read = feed_rs::parser::parse(&body[..]).unwrap();
+        let media = &read.entries[0].media;
+        assert_eq!(media.len(), 31);
+        assert_eq!(media.iter().filter(|m| m.title.is_some()).count(), 1);
+
+        let items = vec![r#"{"id":"a"}"#; 30].join(",");
+        let body = format!(
+            r#"{{"version":"https://jsonfeed.org/version/1.1","title":"t","authors":[{{"name":"{long}"}}],"items":[{items}]}}"#
+        );
+        let read = feed_rs::parser::parse(body.as_bytes()).unwrap();
+        assert_eq!(read.authors.len(), 1);
+        assert!(read.entries.iter().all(|e| e.authors.is_empty()));
+    }
+
+    #[test]
     fn cut_keeps_whole_characters() {
         assert_eq!(cut("привет мир", 6), "привет…");
         assert_eq!(cut("short", 10), "short");

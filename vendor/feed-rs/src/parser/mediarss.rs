@@ -1,6 +1,5 @@
 use std::cell::RefCell;
 use std::io::BufRead;
-use std::mem;
 use std::time::Duration;
 
 use mediatype::{MediaTypeBuf, names};
@@ -64,53 +63,24 @@ impl MediaRssState {
     }
 }
 
-fn emit_media_objects(mut scope: Scope, entry: &mut Entry) {
-    let children = mem::take(&mut scope.children);
-
-    // We emit a media object under these scenarios:
-    //
-    // 1) Content is defined at this scope. Thumbnails are attached to this content. Children are processed, with thumbnails propagating down.
-    //      Per the spec at https://www.rssboard.org/media-rss#optional-elements - when an element appears at a shallow level, such as <channel> or <item>, it means that the element should be applied to every media object within its scope.
-    let content_is_present = !scope.content.is_empty();
-
-    // 2) Thumbnails are defined at this scope and children are NOT defined. In this case we build a media object for this scope and attach the thumbnails to it.
-    //    This tends to be summary feeds that are text heavy or summaries that link directly to a more detailed page.
-    let thumbnails_no_children = !scope.thumbnails.is_empty() && children.is_empty();
-
-    // If we have content at this scope, even just thumbnails, then build a media object for it
-    if content_is_present || thumbnails_no_children {
-        // Build a media object for this scope
+// Emits a media object for a scope that has content or thumbnails, and one for each such scope below it.
+//
+// The spec applies the texts, credits, thumbnails and rating of a scope to the media below it. They stay at their own
+// scope here: a copy for each child would let a small feed with a long text and many groups fill the memory.
+fn emit_media_objects(scope: Scope, entry: &mut Entry) {
+    if !scope.content.is_empty() || !scope.thumbnails.is_empty() {
         let mut media_obj = MediaObject::new(MediaObjectSource::MediaRSS);
-        media_obj.title = scope.title.clone();
-        media_obj.description = scope.description.clone();
-        media_obj.thumbnails = scope.thumbnails.clone();
-        media_obj.community = scope.community.clone();
-        media_obj.texts = scope.texts.clone();
-        media_obj.credits = scope.credits.clone();
-
-        // Propagate the rating to the content if not already set
-        let mut pending = mem::take(&mut scope.content);
-        if scope.rating.is_some() {
-            pending.iter_mut().for_each(|content| {
-                if content.rating.is_none() {
-                    content.rating = scope.rating.clone();
-                }
-            });
-        }
-
-        // Add this content to the media object and emit
-        media_obj.content = pending;
+        media_obj.title = scope.title;
+        media_obj.description = scope.description;
+        media_obj.thumbnails = scope.thumbnails;
+        media_obj.community = scope.community;
+        media_obj.texts = scope.texts;
+        media_obj.credits = scope.credits;
+        media_obj.content = scope.content;
         entry.media.push(media_obj);
     }
 
-    // Process each of the children
-    children.into_iter().for_each(|mut child| {
-        // Propagate this scope to the child
-        merge_parent_scope_into_child(&scope, &mut child);
-
-        // Assemble the media objects on the child
-        emit_media_objects(child, entry);
-    });
+    scope.children.into_iter().for_each(|child| emit_media_objects(child, entry));
 }
 
 // Maximum nesting depth for MediaRSS elements (media:group, media:content)
@@ -170,31 +140,6 @@ fn inner_handle_mediarss_element<R: BufRead>(element: Element<R>, scope: &mut Sc
     }
 
     Ok(())
-}
-
-fn merge_parent_scope_into_child(parent: &Scope, child: &mut Scope) {
-    if child.title.is_none() {
-        child.title = parent.title.clone();
-    }
-    if child.community.is_none() {
-        child.community = parent.community.clone();
-    }
-    if child.description.is_none() {
-        child.description = parent.description.clone();
-    }
-    if child.rating.is_none() {
-        child.rating = parent.rating.clone();
-    }
-
-    if child.credits.is_empty() {
-        child.credits = parent.credits.clone();
-    }
-    if child.texts.is_empty() {
-        child.texts = parent.texts.clone();
-    }
-    if child.thumbnails.is_empty() {
-        child.thumbnails = parent.thumbnails.clone();
-    }
 }
 
 // Handle "media:community"
