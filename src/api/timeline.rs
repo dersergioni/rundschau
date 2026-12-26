@@ -170,7 +170,7 @@ pub struct Marked {
     rev: i64,
     head: i64,
     /// The views have changed since the page last asked: another device
-    /// has moved the reading position, or a folder or a source has changed.
+    /// has moved the reading position or changed what they hold.
     stale: bool,
 }
 

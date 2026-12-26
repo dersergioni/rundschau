@@ -86,8 +86,8 @@ async fn main() {
         _ => fail("usage: rundschau, rundschau link NAME, or rundschau version"),
     };
 
-    // The address is taken first: a second server stops here, before it
-    // changes the file of the one that runs.
+    // The address is taken first: a server that is started twice stops here,
+    // before it changes the file of the one that runs.
     let listener = TcpListener::bind(&listen)
         .await
         .unwrap_or_else(|e| fail(&format!("cannot listen on {listen}: {e}")));
@@ -103,7 +103,7 @@ async fn main() {
     let backups = backup::Backups::new(&db, format!("{db}.backups"));
     let mut store = open_store(&db, &backups, second);
 
-    // With the address taken, the server is not running and the file has one writer.
+    // With the address taken, the server is not running.
     if let Some(name) = link_for {
         let reader = match store.reader_named(&name) {
             Ok(Some(reader)) => reader,

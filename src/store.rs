@@ -131,8 +131,8 @@ impl Handle {
         Handle { jobs, closed }
     }
 
-    /// Runs `job` on the store. Jobs run one after another, so a job sees
-    /// the store in one state from its first call to its last. A job runs on
+    /// Runs `job` on the store. Jobs run one after another, so no other job
+    /// of this server changes the store between the calls of one. A job runs on
     /// the store's thread and owns what it uses: a caller that needs a value
     /// afterwards gives the job a clone.
     pub async fn run<T, F>(&self, job: F) -> Result<T>

@@ -1,6 +1,6 @@
 # Functions
 
-rundschau, German for a review of the news, is a program for reading feeds. It runs on the server of its owner, for the owner and the few readers whom the owner invites. A feed is the file in which a site lists its latest entries, each with a headline, a link, a date and a short description. RSS and Atom are its formats. The reader subscribes to feeds, and each subscribed feed is a source. The entries of the sources appear as cards in a timeline on a web page, in an ordinary browser tab on Mac, iPhone and iPad. An app for iPhone and iPad does the same as the page.
+rundschau, German for a review of the news, is a program for reading feeds. It runs on the server of its owner, for the owner and the few readers whom the owner invites. A feed is the file in which a site lists its latest entries, each with a headline, a link, a date and a short description. RSS, Atom and JSON Feed are its formats. The reader subscribes to feeds, and each subscribed feed is a source. The entries of the sources appear as cards in a timeline on a web page, in an ordinary browser tab on Mac, iPhone and iPad. An app for iPhone and iPad does the same as the page.
 
 It is not a public service: nobody signs up, and every choice here serves the one who reads. It has few functions, and each has to work well: the page is fast and strict in look, with nothing decorative. How it is built is in `02 Architecture.md`.
 
@@ -70,7 +70,7 @@ It is not a public service: nobody signs up, and every choice here serves the on
 - Every source is in exactly one folder. A source added without a folder goes into the default folder, which always exists. When a folder is removed, its sources move to the default folder.
 - A box beside the name of a folder on the page of the sources keeps the folder out of the common timeline, for one that the reader reads on its own, such as the news. Its entries then wait in the folder and in their sources, and the number of the common timeline leaves them out. The common timeline with a tag shows them, and so does its search.
 - The button "Edit" beside the folders in the side panel lets the reader create, rename and remove them and put them in an order of the reader's own. A new folder comes last. A folder is removed only after the reader has confirmed it. The changing ends with "Done", or when the reader goes to another view.
-- A source can carry any number of tags, names that cross the folders. The picked source shows every tag of the reader as a switch, and a field gives it a new one. A tag is there while a source carries it.
+- A source can carry any number of tags, names that cross the folders. The opened source shows every tag of the reader as a switch, and a field gives it a new one. A tag is there while a source carries it.
 - The list of sources shows for each the date of its last entry and, when fetching has failed for more than a day, the error. It also shows when one of the reader's feeds was last fetched and when the last backup succeeded.
 - A removed source is no longer fetched. Its seen entries stay above the reading position, and its unseen entries are kept for the search only. A source that is added again takes up its old entries, and the unseen ones return to the timeline as for a new source.
 
@@ -79,7 +79,7 @@ It is not a public service: nobody signs up, and every choice here serves the on
 - Each reader has sources, folders, a timeline with its seen marks, bookmarks and the marks of the opened articles of their own, and sees nothing of another reader.
 - A reader signs in with a name and a password, once on each device. Names that differ only in the case of their letters are one name. The device stays signed in while it is used, and for 90 days after its last use.
 - On the account page a reader changes the password, which signs the other devices out, sees the devices that are signed in, and signs out one of them or all. Each device has one row, however often it has signed in, with the time of its last use. The reader can give it a name, by which two computers with the same browser are told apart, and the name stays when the device signs out and in again. A browser counts as a device: another browser on the same computer is another one, and so is a private window or a browser whose data of the site was cleared.
-- The server has an owner, its first reader. The owner invites a reader with a link that holds once, for a week, and the new reader chooses a name and a password there. There is no other way in.
+- The server has an owner, its first reader. The owner invites a reader with a link that works once, within a week, and the new reader chooses a name and a password there. There is no other way in.
 - The owner gives a reader who has forgotten the password a link for a new one, and removes a reader with all that is theirs.
 
 ## Left out
