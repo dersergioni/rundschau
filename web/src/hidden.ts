@@ -1,5 +1,5 @@
 import { Sources, ask, post, put, remove } from "./api.js";
-import { button, element, exactField, failed, outcome } from "./dom.js";
+import { button, element, exactField, outcome, tellFailure } from "./dom.js";
 import { say } from "./language.js";
 import type { Frame } from "./shell.js";
 import { sourcesTabs } from "./sources.js";
@@ -28,7 +28,7 @@ export function showHidden(frame: Frame): void {
       await change;
       note.textContent = "";
     } catch (e) {
-      note.textContent = failed(e);
+      tellFailure(note, e);
       succeeded = false;
     }
     frame.recount();

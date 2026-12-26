@@ -1,5 +1,5 @@
 import { FETCHING_WITHIN, Folder, Found, Imported, Source, Sources, ask, patch, post, put, remove } from "./api.js";
-import { button, element, exactField, failed, isTouched, listRow, outcome, redraw } from "./dom.js";
+import { button, closesField, element, exactField, isTouched, listRow, outcome, redraw, tellFailure } from "./dom.js";
 import { say, sayIfKnown } from "./language.js";
 import { keep, kept, sourceAt } from "./router.js";
 import type { Frame } from "./shell.js";
@@ -78,13 +78,19 @@ export function showSources(frame: Frame): () => Promise<void> {
   const note = outcome("note");
   // Why a change of the picked source failed.
   const pickedNote = outcome("note");
-  // What the last import brought.
+  // Why the box of a folder failed to change, and the folder whose box was pressed last.
+  const commonNote = outcome("note");
+  let commonOf: number | null = null;
+  // What the last import brought, or why it failed.
   const told = outcome("told");
+  const exchangeNote = outcome("note");
   // Tells that the server does its work.
   const health = element("p", "health");
   const address = exactField(say("Site or YouTube channel address"));
   const into = element("select");
   const find = element("button", "main", say("Find feeds"));
+  // The address that the feeds were last sought at.
+  let sought = "";
   // The feeds found at the address, for the reader to choose from.
   const found = element("div", "found");
   let feeds: Found[] = [];
@@ -114,7 +120,8 @@ export function showSources(frame: Frame): () => Promise<void> {
   /**
    * Waits for a change, shows in `where` why it failed if it did, and loads
    * the list again, with the folders and the tags of the side panel: a
-   * source takes its tags along when it comes and goes.
+   * source takes its tags along when it comes and goes. The row of a source
+   * that has closed meanwhile opens again to tell of the failure.
    */
   async function act(change: Promise<unknown>, where = note): Promise<boolean> {
     const row = where === pickedNote ? picked : null;
@@ -123,8 +130,13 @@ export function showSources(frame: Frame): () => Promise<void> {
       await change;
       where.textContent = "";
     } catch (e) {
-      where.textContent = failed(e);
       succeeded = false;
+      if (row !== picked && row !== null) {
+        picked = row;
+        removing = false;
+        drawList();
+      }
+      tellFailure(where, e);
     }
     changedIn = row;
     await frame.reloadFolders();
@@ -149,13 +161,14 @@ export function showSources(frame: Frame): () => Promise<void> {
       note.textContent = "";
       found.replaceChildren(element("p", "told", say("Looking for feeds")));
       added.clear();
+      sought = address.value;
       // An address that gave nothing stays, for the reader to mend it.
       try {
-        feeds = await post<Found[]>("/api/find-feeds", { address: address.value }, FETCHING_WITHIN);
+        feeds = await post<Found[]>("/api/find-feeds", { address: sought }, FETCHING_WITHIN);
         if (feeds.length === 0) note.textContent = NO_FEED;
       } catch (e) {
         feeds = [];
-        note.textContent = failed(e);
+        tellFailure(note, e);
       }
       find.disabled = false;
       if (focused) find.focus();
@@ -219,11 +232,12 @@ export function showSources(frame: Frame): () => Promise<void> {
       file.value = "";
       if (chosen === undefined) return;
       take.disabled = true;
+      told.textContent = exchangeNote.textContent = "";
       try {
         told.textContent = report(await post<Imported>("/api/opml", chosen));
         await frame.reloadFolders();
       } catch (e) {
-        told.textContent = failed(e);
+        tellFailure(exchangeNote, e);
       }
       take.disabled = false;
     };
@@ -282,7 +296,8 @@ export function showSources(frame: Frame): () => Promise<void> {
 
   function close(): void {
     feeds = [];
-    address.value = "";
+    // The reader may have typed the next address already.
+    if (address.value === sought) address.value = "";
     drawFound();
   }
 
@@ -418,6 +433,7 @@ export function showSources(frame: Frame): () => Promise<void> {
       },
       "main",
     );
+    closesField(done);
     buttons.append(move, done, drop);
     return [title, ...state(s), tagEditor(s), pickedNote, buttons];
   }
@@ -473,7 +489,12 @@ export function showSources(frame: Frame): () => Promise<void> {
     box.type = "checkbox";
     box.checked = f.in_common;
     box.ariaLabel = say("Show {folder} in All", { folder: f.name });
-    box.onchange = () => void act(put(`/api/folders/${f.id}/common`, { shown: box.checked }));
+    box.onchange = () => {
+      commonOf = f.id;
+      commonNote.textContent = "";
+      box.closest(".headed")!.after(commonNote);
+      void act(put(`/api/folders/${f.id}/common`, { shown: box.checked }), commonNote);
+    };
     const label = element("label", "check");
     label.append(box, say("In All"));
     return label;
@@ -492,7 +513,9 @@ export function showSources(frame: Frame): () => Promise<void> {
         items.append(...shown.filter((s) => s.folder_id === f.id).map(item));
         const head = headed(f.name, element("span", "", String(items.children.length)));
         head.append(inCommon(f));
-        section.append(head, items);
+        section.append(head);
+        if (f.id === commonOf) section.append(commonNote);
+        section.append(items);
         return section;
       });
     redraw(list, () => list.replaceChildren(...sections()));
@@ -523,7 +546,7 @@ export function showSources(frame: Frame): () => Promise<void> {
   words.value = before.sifted?.words ?? "";
   const head = headed(say("Your sources"), left);
   head.append(exchange());
-  page.append(head, told, siftForm(), list, health);
+  page.append(head, told, exchangeNote, siftForm(), list, health);
   main.replaceChildren(page);
   void load();
   return load;

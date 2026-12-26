@@ -75,9 +75,9 @@ test("a reader comes by an invitation, and signs in again with the name and the 
   await signIn(hers, "ada", PASSWORD);
   await expect(hers.getByRole("link", { name: "Account" })).toBeVisible();
 
-  // The link held once.
+  // The link works once.
   await hers.goto(link);
-  await expect(hers.locator(".door")).toContainText("This invitation does not hold");
+  await expect(hers.locator(".door")).toContainText("This invitation is no longer valid");
   await page.reload();
   await expect(page.locator(".item").filter({ hasText: "Ada" })).toHaveCount(1);
   await hers.close();

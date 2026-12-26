@@ -472,7 +472,9 @@ test("the narrow side panel lays the folders over the page until one is chosen, 
   await expect(folder).toBeHidden();
   await expect(folders).toBeFocused();
 
-  await folders.click();
+  // From the keyboard the focus goes on to the first of the folders.
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#folders").getByRole("link", { name: "All" })).toBeFocused();
   await page.mouse.click(1000, 400);
   await expect(folder).toBeHidden();
 

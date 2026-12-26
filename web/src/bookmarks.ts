@@ -1,6 +1,6 @@
 import { Bookmark, Card, ask, post, remove } from "./api.js";
 import { cardRow } from "./card.js";
-import { button, element } from "./dom.js";
+import { button, element, tellWaiting } from "./dom.js";
 import { say } from "./language.js";
 import { kept } from "./router.js";
 import type { Frame } from "./shell.js";
@@ -16,6 +16,7 @@ export function showBookmarks(frame: Frame): void {
   const { main, tools, signal } = frame;
   const end = element("p", "end");
   main.replaceChildren(end);
+  const told = tellWaiting(end, signal);
   inTurn(async () => {
     if (signal.aborted) return;
     let cards: Card[];
@@ -25,6 +26,7 @@ export function showBookmarks(frame: Frame): void {
       // The reader has left before an answer came.
       return;
     }
+    told();
     if (signal.aborted) return;
     const rows = cards.map((card) => ({ card, row: cardRow(card) }));
     // The entries that the button has taken out of the list, and the bookmarks of its last press.

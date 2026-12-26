@@ -8,16 +8,16 @@ export const FR: Record<Phrase, string> = {
   "Folders and tags": "Dossiers et tags",
   Pages: "Pages",
   All: "Tout",
-  "All folders": "Tous dossiers",
+  "All folders": "Tous les dossiers",
   Feeds: "Flux",
   Tags: "Tags",
   Bookmarks: "Favoris",
   Sources: "Sources",
   Account: "Compte",
-  "Theme: auto": "Thème\u00a0: automatique",
+  "Theme: auto": "Thème\u00a0: comme le système",
   "Theme: light": "Thème\u00a0: clair",
   "Theme: dark": "Thème\u00a0: sombre",
-  "{name}, {count} unseen": "{name}, {count} non lus",
+  "{name}, {count} unseen": "{name}, non lues\u00a0: {count}",
   "Sources of {folder}": "Sources de {folder}",
   Edit: "Modifier",
   "Edit folders": "Modifier les dossiers",
@@ -42,7 +42,7 @@ export const FR: Record<Phrase, string> = {
   "Skip to newest": "Au plus récent",
   "Read from here": "Lire à partir d'ici",
   Undo: "Annuler",
-  "Unseen from here": "Non lus à partir d'ici",
+  "Unseen from here": "Non lues à partir d'ici",
   "More has come": "Du nouveau est arrivé",
   "Nothing more has come": "Rien de nouveau",
   "Nothing has come yet. A source brings the entries published since the day before it was added.":
@@ -83,7 +83,7 @@ export const FR: Record<Phrase, string> = {
   "Folder of the new source": "Dossier de la nouvelle source",
   "Looking for feeds": "Recherche de flux",
   "No feed found at this address. If the site links one as RSS or Atom, give the address of that link.":
-    "Aucun flux trouvé à cette adresse. Si le site en propose un en RSS ou Atom, donnez l'adresse de ce lien.",
+    "Aucun flux trouvé à cette adresse. Si le site propose un lien RSS ou Atom, donnez l'adresse de ce lien.",
   "this address": "cette adresse",
   "declared by the site": "indiqué par le site",
   "at a common address": "à une adresse habituelle",
@@ -99,7 +99,7 @@ export const FR: Record<Phrase, string> = {
   "Words of a source": "Mots d'une source",
   "Sources of the folder": "Sources du dossier",
   "Sources with the tag": "Sources avec le tag",
-  "All tags": "Tous tags",
+  "All tags": "Tous les tags",
   "No tag": "Sans tag",
   "tags: {tags}": "tags\u00a0: {tags}",
   "failing since {when}: {error}": "en échec depuis {when}\u00a0: {error}",
@@ -125,7 +125,7 @@ export const FR: Record<Phrase, string> = {
   "Remove the rule {words}": "Supprimer la règle {words}",
   "1 source added": "1 source ajoutée",
   "{count} sources added": "{count} sources ajoutées",
-  ", {count} already here": ", {count} déjà présentes",
+  ", {count} already here": ", déjà présentes\u00a0: {count}",
   " Left out, without an http or https address: {list}.":
     " Laissées de côté, sans adresse http ou https\u00a0: {list}.",
   "Last round of fetching: {fetched}. Last backup: {backup}.":
@@ -139,7 +139,7 @@ export const FR: Record<Phrase, string> = {
   "Forgot the password? The owner of this server gives you a link to choose a new one.":
     "Mot de passe oublié\u00a0? Le propriétaire de ce serveur vous donne un lien pour en choisir un nouveau.",
   Invitation: "Invitation",
-  "This invitation does not hold: it was used, or it is older than a week.":
+  "This invitation is no longer valid: it was used, or it is older than a week.":
     "Cette invitation n'est plus valable\u00a0: elle a déjà servi, ou elle date de plus d'une semaine.",
   "Choose a name and a password": "Choisissez un nom et un mot de passe",
   "Choose a new password": "Choisissez un nouveau mot de passe",
@@ -157,7 +157,7 @@ export const FR: Record<Phrase, string> = {
   "{browser} on {system}": "{browser} sur {system}",
   "last used {when}": "dernière utilisation\u00a0: {when}",
   Rename: "Renommer",
-  "Name of the device": "Nom de l’appareil",
+  "Name of the device": "Nom de l'appareil",
   "Sign out": "Se déconnecter",
   "Sign out everywhere": "Se déconnecter partout",
   Language: "Langue",
@@ -173,10 +173,10 @@ export const FR: Record<Phrase, string> = {
   "Invite a reader": "Inviter un lecteur",
   Link: "Lien",
   Copy: "Copier",
-  "Send this link to the new reader, to choose a name and a password. It holds once, for a week.":
+  "Send this link to the new reader, to choose a name and a password. It works once, within a week.":
     "Envoyez ce lien au nouveau lecteur pour qu'il choisisse un nom et un mot de passe. Le lien sert une fois, pendant une semaine.",
-  "Send this link to {name}, to choose a new password. It holds once, for a week.":
-    "Envoyez ce lien à {name} pour choisir un nouveau mot de passe. Le lien sert une fois, pendant une semaine.",
+  "Send this link to {name}, to choose a new password. It works once, within a week.":
+    "Envoyez ce lien à {name}, qui pourra choisir un nouveau mot de passe. Le lien sert une fois, pendant une semaine.",
 
   // The keys.
   Keys: "Touches",
@@ -196,8 +196,6 @@ export const FR: Record<Phrase, string> = {
   "the server failed": "erreur du serveur",
   "not signed in": "non connecté",
   "not found": "introuvable",
-  "the view has changed": "la vue a changé",
-  "nothing to undo": "rien à annuler",
   "a name is needed": "un nom est nécessaire",
   "a name has at most 100 characters": "un nom a au plus 100 caractères",
   "a hide rule needs a word": "une règle a besoin d'au moins un mot",
@@ -212,7 +210,7 @@ export const FR: Record<Phrase, string> = {
   "wrong name or password": "nom ou mot de passe incorrect",
   "the current password is wrong": "le mot de passe actuel est incorrect",
   "too many tries, wait a quarter of an hour": "trop d'essais, attendez un quart d'heure",
-  "this invitation does not hold": "cette invitation n'est plus valable",
+  "this invitation is no longer valid": "cette invitation n'est plus valable",
   "the search is too long": "la recherche est trop longue",
   "not an http or https address": "pas une adresse http ou https",
   "this source is already added": "cette source est déjà ajoutée",
@@ -220,7 +218,6 @@ export const FR: Record<Phrase, string> = {
   "a tag has no comma": "un tag n'a pas de virgule",
   "the file is not text in UTF-8": "le fichier n'est pas du texte en UTF-8",
   "the file is not OPML": "le fichier n'est pas au format OPML",
-  "the file was written by a later rundschau": "le fichier vient d'une version plus récente de rundschau",
   "timed out": "délai dépassé",
   "the address broke the parser": "l'adresse n'a pas pu être analysée",
   "the address of the feed is too long": "l'adresse du flux est trop longue",

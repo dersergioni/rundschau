@@ -1,5 +1,5 @@
 import { Account, Device, Invitation, Person, ask, patch, post, put, remove } from "./api.js";
-import { button, element, failed, listRow, outcome, redraw } from "./dom.js";
+import { button, element, listRow, outcome, redraw, tellFailure } from "./dom.js";
 import { field, form, newPassword } from "./door.js";
 import { say, sayIfKnown } from "./language.js";
 import type { Frame } from "./shell.js";
@@ -20,7 +20,9 @@ export function showAccount(frame: Frame): void {
   const devices = element("ul");
   const readers = element("ul");
   const link = element("div");
-  const note = outcome("note");
+  // Why the last press among the devices, or among the readers, failed.
+  const devicesNote = outcome("note");
+  const readersNote = outcome("note");
 
   let account: Account | null = null;
   // The device that shows its name as a field.
@@ -30,13 +32,13 @@ export function showAccount(frame: Frame): void {
   // The link that the owner has just made, and whom it is for.
   let made: { link: string; name: string | null } | null = null;
 
-  /** Waits for a change, shows why it failed if it did, and loads the account again. */
-  async function act(change: Promise<unknown>): Promise<void> {
+  /** Waits for a change, shows in `note` why it failed if it did, and loads the account again. */
+  async function act(change: Promise<unknown>, note: HTMLElement): Promise<void> {
     try {
       await change;
       note.textContent = "";
     } catch (e) {
-      note.textContent = failed(e);
+      tellFailure(note, e);
     }
     await load();
   }
@@ -47,7 +49,7 @@ export function showAccount(frame: Frame): void {
       await how;
       location.reload();
     } catch (e) {
-      note.textContent = failed(e);
+      tellFailure(devicesNote, e);
     }
   }
 
@@ -75,7 +77,8 @@ export function showAccount(frame: Frame): void {
     }
     const name = d.name ?? kind;
     const used = say("last used {when}", { when: when(d.used_at) });
-    const signOut = () => void (d.current ? leave(post("/api/sign-out")) : act(remove(`/api/devices/${d.id}`)));
+    const signOut = () =>
+      void (d.current ? leave(post("/api/sign-out")) : act(remove(`/api/devices/${d.id}`), devicesNote));
     const rename = () => {
       naming = d.id;
       draw();
@@ -102,14 +105,15 @@ export function showAccount(frame: Frame): void {
     done.onsubmit = (e) => {
       e.preventDefault();
       naming = null;
-      void act(patch(`/api/devices/${d.id}`, { name: name.value }));
+      void act(patch(`/api/devices/${d.id}`, { name: name.value }), devicesNote);
     };
     return done;
   }
 
   async function makeLink(invitation: Promise<Invitation>, name: string | null): Promise<void> {
     made = null;
-    await act(invitation.then(({ token }) => (made = { link: `${location.origin}/join/${token}`, name })));
+    const link = invitation.then(({ token }) => (made = { link: `${location.origin}/join/${token}`, name }));
+    await act(link, readersNote);
   }
 
   function reader(r: Person): HTMLLIElement {
@@ -125,7 +129,7 @@ export function showAccount(frame: Frame): void {
         say("Remove"),
         () => {
           removing = null;
-          void act(remove(`/api/readers/${r.id}`));
+          void act(remove(`/api/readers/${r.id}`), readersNote);
         },
         "away",
       );
@@ -182,8 +186,8 @@ export function showAccount(frame: Frame): void {
     }
     const send =
       name === null
-        ? say("Send this link to the new reader, to choose a name and a password. It holds once, for a week.")
-        : say("Send this link to {name}, to choose a new password. It holds once, for a week.", { name });
+        ? say("Send this link to the new reader, to choose a name and a password. It works once, within a week.")
+        : say("Send this link to {name}, to choose a new password. It works once, within a week.", { name });
     return [element("p", "", send), row];
   }
 
@@ -210,17 +214,17 @@ export function showAccount(frame: Frame): void {
   // What only the owner sees.
   const ofOwner = element("section");
   const invite = button(say("Invite a reader"), () => void makeLink(post<Invitation>("/api/readers"), null), "main");
-  ofOwner.append(element("h2", "heading", say("Readers")), readers, invite, link);
+  ofOwner.append(element("h2", "heading", say("Readers")), readers, invite, readersNote, link);
   ofOwner.hidden = true;
   const everywhere = button(say("Sign out everywhere"), () => void leave(remove("/api/devices")), "away");
   const page = element("div", "account");
   page.append(
-    note,
     element("h2", "heading", say("Password")),
     passwordForm(),
     element("h2", "heading", say("Devices")),
     devices,
     everywhere,
+    devicesNote,
     ofOwner,
   );
   main.replaceChildren(page);

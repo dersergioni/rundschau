@@ -294,14 +294,22 @@ test("the reader chooses among the feeds that the server finds at a site", async
   await expect(found).toHaveCount(0);
   await expect(address).toHaveValue("");
   await expect(page.locator(".found")).toHaveText(`Example ${long} added to Photo`);
+  await address.fill("example.org");
+
+  // The address that the reader types while the last feed is being added stays.
+  await button(page, "Find feeds").click();
+  await address.fill("example.net");
+  await found.getByRole("button", { name: "Add" }).click();
+  await expect(found).toHaveCount(0);
+  await expect(address).toHaveValue("example.net");
 
   // An address without a feed stays, for the reader to mend it.
   feeds.pop();
   await address.fill("example.org/nothing");
   await button(page, "Find feeds").click();
-  await expect(page.locator(".sources > .note")).toHaveText(
+  await expect(page.locator(".note")).toContainText([
     "No feed found at this address. If the site links one as RSS or Atom, give the address of that link.",
-  );
+  ]);
   await expect(address).toHaveValue("example.org/nothing");
 });
 
@@ -343,7 +351,8 @@ test("the sources leave as an OPML file and come in from one", async ({ page, re
   await expect(page.locator("#folders nav a")).toHaveText(["All", "Default", "Photo", "Music"]);
 
   await choose("page.html", "<html></html>");
-  await expect(page.locator(".told")).toHaveText("Failed: the file is not OPML");
+  await expect(page.locator(".note", { hasText: "Failed: the file is not OPML" })).toBeInViewport();
+  await expect(page.locator(".told")).toHaveText("");
 });
 
 test("an address that is refused stays in its field", async ({ page, reader }) => {
@@ -352,7 +361,7 @@ test("an address that is refused stays in its field", async ({ page, reader }) =
   // The server asks only public addresses, and this one is the reader's own.
   await address.fill(`${reader.url}/feed`);
   await button(page, "Find feeds").click();
-  await expect(page.locator(".sources > .note")).toContainText("Failed: ");
+  await expect(page.locator(".note", { hasText: "Failed: " })).toBeVisible();
   await expect(address).toHaveValue(`${reader.url}/feed`);
   await expect(button(page, "Find feeds")).toBeEnabled();
 });
@@ -371,6 +380,30 @@ test("a change that does not reach the server says so beside it", async ({ page,
   await picked.getByRole("button", { name: "Remove" }).click();
   await picked.getByRole("button", { name: "Remove" }).click();
   await expect(picked.locator(".note")).toHaveText("Failed: the server does not answer");
+});
+
+test("a change that fails when its row has closed opens the row again", async ({ page, reader }) => {
+  reader.source("News");
+  await page.goto(`${reader.url}/sources`);
+  await button(page, "Edit News").click();
+  await page.route("**/api/sources/*", (route) => route.abort());
+  await page.getByLabel("Title of the source").fill("Daily news");
+  await button(page, "Done").click();
+  await expect(page.locator(".picked .note")).toHaveText("Failed: the server does not answer");
+  await expect(page.getByLabel("Title of the source")).toHaveValue("News");
+});
+
+test("the box of a folder that fails to change says so under the folder", async ({ page, reader }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  for (const name of ["Art", "Music", "Photo", "Science", "Travel"])
+    reader.source(`${name} story`, reader.folder(name));
+  await page.goto(`${reader.url}/sources`);
+  await page.route("**/api/folders/*/common", (route) => route.abort());
+  await page.getByLabel("Show Travel in All").click();
+  const travel = page.locator("section", { hasText: "Travel story" });
+  await expect(travel.locator(".note")).toHaveText("Failed: the server does not answer");
+  await expect(travel.locator(".note")).toBeInViewport();
+  await expect(page.getByLabel("Show Travel in All")).toBeChecked();
 });
 
 test("a source that has failed for more than a day says so", async ({ page, reader }) => {

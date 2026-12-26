@@ -69,6 +69,18 @@ test("a change of a folder says at once that the server does not answer", async 
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
+test("a new name that is refused when the folders are done opens them again", async ({ page, reader }) => {
+  reader.folder("Photo");
+  await page.goto(reader.url);
+  await button(page, "Edit folders").click();
+  await button(page, "Photo").click();
+  // The press lasts as long as a hand's. A change that began with it would be refused before its end.
+  await page.getByLabel("Name of the folder").fill("Default");
+  await button(page, "Done").click({ delay: 300 });
+  await expect(page.locator("#folders .note")).toHaveText("Failed: a folder with this name exists");
+  await expect(button(page, "Photo")).toBeVisible();
+});
+
 test("the changing of the folders goes on from the keyboard", async ({ page, reader }) => {
   reader.folder("Photo");
   await page.goto(reader.url);

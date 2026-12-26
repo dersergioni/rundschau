@@ -131,7 +131,7 @@ export function showTimeline({ folder, tag, source }: Scope, frame: Frame): Time
     end.append(" ", add);
   }
 
-  /** Loads the view and puts the reading position at the top edge. */
+  /** Loads the view and puts the line of the reading position in its place on the screen. */
   async function load(): Promise<void> {
     if (renewPage()) return;
     const opened = await ask<Opened>(`/api/timeline?${view}`, signal);

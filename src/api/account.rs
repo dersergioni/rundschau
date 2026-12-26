@@ -355,7 +355,7 @@ fn invitation_error(e: store::Error) -> Error {
     match e {
         store::Error::NotFound => Error(
             StatusCode::NOT_FOUND,
-            "this invitation does not hold".into(),
+            "this invitation is no longer valid".into(),
         ),
         e => e.into(),
     }
@@ -480,7 +480,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_reader_comes_by_an_invitation_that_holds_once() {
+    async fn a_reader_comes_by_an_invitation_that_works_once() {
         let api = server().await;
         let invitation = format!("{api}/api/invitations/{}", invitation_token(&api).await);
         let accept = |body: Value| call_as("", Method::POST, invitation.clone(), body);
@@ -499,7 +499,7 @@ mod tests {
         assert_eq!(came.status, 204);
         let hers = came.token.unwrap();
         let again = accept(json!({ "name": "Ada", "password": "a long password" })).await;
-        let error = json!({ "error": "this invitation does not hold" });
+        let error = json!({ "error": "this invitation is no longer valid" });
         assert_eq!((again.status, again.json), (404, error));
 
         let her_account = call_as(

@@ -139,7 +139,7 @@ export const RU = {
   "Forgot the password? The owner of this server gives you a link to choose a new one.":
     "Забыли пароль? Владелец этого сервера даст вам ссылку, чтобы задать новый.",
   Invitation: "Приглашение",
-  "This invitation does not hold: it was used, or it is older than a week.":
+  "This invitation is no longer valid: it was used, or it is older than a week.":
     "Приглашение недействительно: им уже воспользовались, или ему больше недели.",
   "Choose a name and a password": "Придумайте имя и пароль",
   "Choose a new password": "Придумайте новый пароль",
@@ -173,9 +173,9 @@ export const RU = {
   "Invite a reader": "Пригласить читателя",
   Link: "Ссылка",
   Copy: "Копировать",
-  "Send this link to the new reader, to choose a name and a password. It holds once, for a week.":
+  "Send this link to the new reader, to choose a name and a password. It works once, within a week.":
     "Отправьте эту ссылку новому читателю: по ней можно выбрать имя и пароль. Ссылка действует один раз в течение недели.",
-  "Send this link to {name}, to choose a new password. It holds once, for a week.":
+  "Send this link to {name}, to choose a new password. It works once, within a week.":
     "Отправьте эту ссылку читателю {name}: по ней можно задать новый пароль. Ссылка действует один раз в течение недели.",
 
   // The keys.
@@ -196,8 +196,6 @@ export const RU = {
   "the server failed": "ошибка на сервере",
   "not signed in": "вход не выполнен",
   "not found": "не найдено",
-  "the view has changed": "вид изменился",
-  "nothing to undo": "нечего отменять",
   "a name is needed": "поле не может быть пустым",
   "a name has at most 100 characters": "не больше 100 символов",
   "a hide rule needs a word": "в правиле нужно хотя бы одно слово",
@@ -212,7 +210,7 @@ export const RU = {
   "wrong name or password": "неверное имя или пароль",
   "the current password is wrong": "текущий пароль неверен",
   "too many tries, wait a quarter of an hour": "слишком много попыток, подождите четверть часа",
-  "this invitation does not hold": "приглашение недействительно",
+  "this invitation is no longer valid": "приглашение недействительно",
   "the search is too long": "запрос слишком длинный",
   "not an http or https address": "адрес не http и не https",
   "this source is already added": "этот источник уже добавлен",
@@ -220,7 +218,6 @@ export const RU = {
   "a tag has no comma": "в теге не может быть запятой",
   "the file is not text in UTF-8": "файл не является текстом в UTF-8",
   "the file is not OPML": "это не файл OPML",
-  "the file was written by a later rundschau": "файл записан более новой версией rundschau",
   "timed out": "время ожидания истекло",
   "the address broke the parser": "адрес не удалось разобрать",
   "the address of the feed is too long": "адрес ленты слишком длинный",

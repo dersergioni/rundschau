@@ -86,7 +86,12 @@ export function startShell(): void {
     if (back) opener().focus();
     if (closes) timeline?.watched();
   }
-  menuButton.onclick = foldersButton.onclick = () => open(!isOpen());
+  menuButton.onclick = () => open(!isOpen());
+  // This button goes when the panel opens, and its focus goes on to the folders.
+  foldersButton.onclick = () => {
+    open(true);
+    part("folders").querySelector("a")?.focus();
+  };
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || !isOpen()) return;
     open(false);

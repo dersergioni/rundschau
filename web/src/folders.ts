@@ -1,5 +1,5 @@
 import { Folder, Panel, patch, post, put, remove } from "./api.js";
-import { button as plainButton, element, failed, groupName, outcome } from "./dom.js";
+import { button as plainButton, closesField, element, groupName, outcome, tellFailure } from "./dom.js";
 import { say } from "./language.js";
 import { sourcesIn } from "./names.js";
 import { ALL, sourceAt, timelineAt } from "./router.js";
@@ -64,7 +64,9 @@ export function startFolders(panel: HTMLElement, changed: () => Promise<void>): 
 
   /**
    * Waits for a change, calls `done` or says at once why it failed and calls
-   * `undo`, and loads the folders again, which waits for the server.
+   * `undo`, and loads the folders again, which waits for the server. The
+   * reader who is done with the folders meanwhile sees the failure too: they
+   * open for a change again.
    */
   async function act(change: Promise<unknown>, done = () => {}, undo = () => {}): Promise<void> {
     try {
@@ -72,7 +74,11 @@ export function startFolders(panel: HTMLElement, changed: () => Promise<void>): 
       note.textContent = "";
       done();
     } catch (e) {
-      note.textContent = failed(e);
+      if (!editing) {
+        editing = true;
+        draw();
+      }
+      tellFailure(note, e);
       undo();
     }
     await changed();
@@ -246,6 +252,7 @@ export function startFolders(panel: HTMLElement, changed: () => Promise<void>): 
       },
       "main",
     );
+    closesField(done);
     return [groupName(say("Feeds"), done), rows, form, note];
   }
 

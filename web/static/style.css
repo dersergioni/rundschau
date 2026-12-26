@@ -542,7 +542,7 @@ select {
   margin-bottom: 6px;
 }
 
-/* The theme and the version. */
+/* The theme, the language and the version. */
 .last {
   display: flex;
   align-items: center;
@@ -630,7 +630,7 @@ select {
 }
 
 /* What takes the focus comes to stand clear of the head and the bar. */
-#main :is(a, button, input, select, [tabindex]) {
+#main :is(a, button, input, select, [tabindex], .note) {
   scroll-margin: calc(var(--top) + 8px) 0 calc(var(--bar) + 8px);
 }
 
@@ -655,7 +655,7 @@ select {
 }
 
 /*
- * The button of the menu tells the name of the view. Where the bar shows it,
+ * The head of a narrow screen tells the name of the view. Where the bar shows it,
  * it is as high as a button, so that the bar has one height with tools and
  * without.
  */
@@ -774,8 +774,15 @@ select {
     margin-left: var(--apart);
   }
 
+  /* The name of the box takes two lines and leaves the room to the field. */
+  #search label {
+    width: min-content;
+    line-height: 18px;
+    white-space: normal;
+  }
+
   /*
-   * The theme and the version stand beside the button of the menu, in a row
+   * The theme, the language and the version stand beside the button of the menu, in a row
    * as high as the bar. It stays at the lower edge, and the rest of the menu
    * scrolls behind it.
    */
@@ -861,8 +868,8 @@ select {
   /*
    * The head is one row across the screen, the panel shown or hidden: the
    * name and the button above the panel's place, then the title of the view
-   * and its tools, which end at the right edge. Whatever the look, nothing
-   * in it moves. The line under it reaches both edges of the screen.
+   * and its tools, which end at the right edge. Where it has room for every
+   * button, nothing in it moves with the look. The line under it reaches both edges of the screen.
    */
   :root:not([data-door]) {
     /* The bar holds one row of controls, and the name beside it is as high, so that their lines meet. */
@@ -900,14 +907,21 @@ select {
     }
 
     /*
-     * The places of "Undo" and "Read from here", of "Skip to newest" and of
-     * "For all" stay when their buttons go, so that nothing in the bar moves.
+     * The places of "Undo" and "Read from here" and of "Skip to newest" stay
+     * when their buttons go, so that nothing in the bar moves. So does the
+     * place of "For all" where the bar has room for it beside the title.
      */
     .back > [hidden],
-    .newest[hidden],
-    .for-all[hidden] {
+    .newest[hidden] {
       display: block;
       visibility: hidden;
+    }
+
+    @media (min-width: 1000px) {
+      .for-all[hidden] {
+        display: block;
+        visibility: hidden;
+      }
     }
 
     /* The title stands apart from the field as the tools stand apart from each other. */
@@ -917,7 +931,7 @@ select {
     }
 
     /* Here nothing lies over the lower edge. */
-    #main :is(a, button, input, select, [tabindex]) {
+    #main :is(a, button, input, select, [tabindex], .note) {
       scroll-margin-bottom: 0;
     }
 
@@ -1430,10 +1444,6 @@ select {
   padding-top: 0;
 }
 
-.end[hidden] {
-  display: none;
-}
-
 .end a {
   color: var(--ink);
 }
@@ -1530,6 +1540,12 @@ select {
 .account p,
 .door p {
   margin: 0;
+}
+
+/* Why a press has failed, under the button of the list. */
+.account > .note,
+.account section > .note {
+  margin-top: 8px;
 }
 
 /* The link that the owner has made, with the button that copies it. */
@@ -1639,6 +1655,14 @@ select {
   gap: 6px;
 }
 
+@media (pointer: coarse) {
+  /* More room for the finger, without moving what stands around the box. */
+  .check {
+    padding-block: 10px;
+    margin-block: -10px;
+  }
+}
+
 /* The box that keeps the folder out of the common timeline, and the OPML file of the sources, stand at the end of a heading. */
 .headed :is(.check, .exchange) {
   margin-left: auto;
@@ -1648,7 +1672,7 @@ select {
 }
 
 /* What takes the focus comes to stand clear of that name too. */
-#main .sources section :is(button, input, select, [tabindex]) {
+#main .sources section :is(button, input, select, [tabindex], .note) {
   scroll-margin-top: calc(2 * var(--top) + 8px);
 }
 
@@ -1818,7 +1842,7 @@ select {
   position: absolute;
 }
 
-@media (max-width: 729.98px) {
+@media (max-width: 999.98px) {
   .fields {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

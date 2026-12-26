@@ -145,6 +145,7 @@ test("a list that the server did not give comes when the server answers again", 
   await page.getByRole("link", { name: "Bookmarks" }).click();
   await expect(page.getByRole("status")).toBeVisible();
   await expect(page.locator(".card")).toHaveCount(0);
+  await expect(page.locator(".end")).toHaveText("Waiting for the server");
 
   await page.unroute("**/api/bookmarks");
   await expect(page.locator(".card .headline")).toHaveText(["News 2"], { timeout: 15_000 });

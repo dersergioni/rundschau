@@ -14,9 +14,9 @@ export const DE: Record<Phrase, string> = {
   Bookmarks: "Lesezeichen",
   Sources: "Quellen",
   Account: "Konto",
-  "Theme: auto": "Design: automatisch",
-  "Theme: light": "Design: hell",
-  "Theme: dark": "Design: dunkel",
+  "Theme: auto": "Farbschema: wie das System",
+  "Theme: light": "Farbschema: hell",
+  "Theme: dark": "Farbschema: dunkel",
   "{name}, {count} unseen": "{name}, {count} ungelesen",
   "Sources of {folder}": "Quellen in {folder}",
   Edit: "Bearbeiten",
@@ -137,7 +137,7 @@ export const DE: Record<Phrase, string> = {
   "Forgot the password? The owner of this server gives you a link to choose a new one.":
     "Passwort vergessen? Der Betreiber dieses Servers gibt Ihnen einen Link, mit dem Sie ein neues wählen.",
   Invitation: "Einladung",
-  "This invitation does not hold: it was used, or it is older than a week.":
+  "This invitation is no longer valid: it was used, or it is older than a week.":
     "Diese Einladung gilt nicht mehr: Sie wurde schon benutzt, oder sie ist älter als eine Woche.",
   "Choose a name and a password": "Wählen Sie einen Namen und ein Passwort",
   "Choose a new password": "Wählen Sie ein neues Passwort",
@@ -171,10 +171,10 @@ export const DE: Record<Phrase, string> = {
   "Invite a reader": "Leser einladen",
   Link: "Link",
   Copy: "Kopieren",
-  "Send this link to the new reader, to choose a name and a password. It holds once, for a week.":
+  "Send this link to the new reader, to choose a name and a password. It works once, within a week.":
     "Senden Sie diesen Link an den neuen Leser, damit er einen Namen und ein Passwort wählt. Der Link gilt einmal, eine Woche lang.",
-  "Send this link to {name}, to choose a new password. It holds once, for a week.":
-    "Senden Sie diesen Link an {name}, um ein neues Passwort zu wählen. Der Link gilt einmal, eine Woche lang.",
+  "Send this link to {name}, to choose a new password. It works once, within a week.":
+    "Senden Sie diesen Link an {name}. Damit lässt sich ein neues Passwort wählen. Der Link gilt einmal, eine Woche lang.",
 
   // The keys.
   Keys: "Tasten",
@@ -194,8 +194,6 @@ export const DE: Record<Phrase, string> = {
   "the server failed": "Fehler auf dem Server",
   "not signed in": "nicht angemeldet",
   "not found": "nicht gefunden",
-  "the view has changed": "die Ansicht hat sich geändert",
-  "nothing to undo": "nichts rückgängig zu machen",
   "a name is needed": "ein Name ist nötig",
   "a name has at most 100 characters": "ein Name hat höchstens 100 Zeichen",
   "a hide rule needs a word": "eine Regel braucht mindestens ein Wort",
@@ -210,7 +208,7 @@ export const DE: Record<Phrase, string> = {
   "wrong name or password": "falscher Name oder falsches Passwort",
   "the current password is wrong": "das aktuelle Passwort ist falsch",
   "too many tries, wait a quarter of an hour": "zu viele Versuche, warten Sie eine Viertelstunde",
-  "this invitation does not hold": "diese Einladung gilt nicht mehr",
+  "this invitation is no longer valid": "diese Einladung gilt nicht mehr",
   "the search is too long": "die Suche ist zu lang",
   "not an http or https address": "keine http- oder https-Adresse",
   "this source is already added": "diese Quelle ist schon hinzugefügt",
@@ -218,7 +216,6 @@ export const DE: Record<Phrase, string> = {
   "a tag has no comma": "ein Tag enthält kein Komma",
   "the file is not text in UTF-8": "die Datei ist kein Text in UTF-8",
   "the file is not OPML": "die Datei ist kein OPML",
-  "the file was written by a later rundschau": "die Datei stammt von einer neueren Version von rundschau",
   "timed out": "Zeitüberschreitung",
   "the address broke the parser": "die Adresse ließ sich nicht verarbeiten",
   "the address of the feed is too long": "die Adresse des Feeds ist zu lang",

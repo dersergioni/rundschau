@@ -53,8 +53,14 @@ export function tellWaiting(line: HTMLElement, signal: AbortSignal): () => void 
   return () => clearTimeout(waiting);
 }
 
-/** Why a press has failed, for the line under it. */
+/** Why a press has failed. */
 export const failed = (e: unknown) => say("Failed: {why}", { why: sayIfKnown((e as Error).message) });
+
+/** Tells in the line why a press has failed, and brings the line onto the screen when it is beyond an edge. */
+export function tellFailure(line: HTMLElement, e: unknown): void {
+  line.textContent = failed(e);
+  line.scrollIntoView({ block: "nearest" });
+}
 
 /** A row of a list that `redraw` draws anew, with the key by which it is known again. */
 export function listRow(key: number): HTMLLIElement {
@@ -72,6 +78,17 @@ export function redraw(list: HTMLElement, draw: () => void): void {
   const focused = list.contains(document.activeElement) && document.activeElement!.closest<HTMLElement>("[data-key]");
   draw();
   if (focused) list.querySelector<HTMLElement>(`[data-key="${focused.dataset.key}"]`)?.focus({ preventScroll: true });
+}
+
+/**
+ * Lets a button that closes the row of a field take the focus at the end of
+ * the press. The change of the field starts then, just before the row closes.
+ * With a start at the beginning of the press, a quick refusal would come into
+ * the row and close with it unread.
+ */
+export function closesField(b: HTMLButtonElement): void {
+  b.onmousedown = (e) => e.preventDefault();
+  b.addEventListener("click", () => b.focus(), { capture: true });
 }
 
 /** A button with its word. `kind` is its class: "main" finishes a step, "away" removes. */

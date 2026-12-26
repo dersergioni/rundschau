@@ -1,5 +1,5 @@
-import { Invited, Refused, ask, post } from "./api.js";
-import { element, failed, outcome } from "./dom.js";
+import { Invited, ask, post } from "./api.js";
+import { element, outcome, tellFailure } from "./dom.js";
 import { say } from "./language.js";
 
 /**
@@ -40,7 +40,7 @@ export function form(fields: HTMLInputElement[], word: string, send: () => Promi
       await send();
       note.textContent = "";
     } catch (e) {
-      note.textContent = failed(e);
+      tellFailure(note, e);
     }
     done.disabled = false;
   };
@@ -53,7 +53,7 @@ export function newPassword(): { fields: HTMLInputElement[]; chosen: () => strin
   const again = field("password", say("The new password again"), "new-password");
   password.minLength = 8;
   const chosen = () => {
-    if (password.value !== again.value) throw new Refused(say("the two passwords differ"));
+    if (password.value !== again.value) throw new Error(say("the two passwords differ"));
     return password.value;
   };
   return { fields: [password, again], chosen };
@@ -82,7 +82,7 @@ export async function showJoin(token: string): Promise<void> {
   try {
     invited = await ask<Invited>(invitation);
   } catch {
-    const lost = element("p", "", say("This invitation does not hold: it was used, or it is older than a week."));
+    const lost = element("p", "", say("This invitation is no longer valid: it was used, or it is older than a week."));
     return door(say("Invitation"), element("h1", "", say("Invitation")), lost);
   }
 
