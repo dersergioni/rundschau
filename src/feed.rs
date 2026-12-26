@@ -56,7 +56,7 @@ pub fn parse(body: &[u8], feed_url: &str) -> Result<Feed, String> {
         })
         .build()
         .parse(body)
-        .map_err(|e| format!("not a feed: {e}"))?;
+        .map_err(|_| "not a feed")?;
 
     // Atom and JSON Feed say of each text whether it is HTML, and RSS does not.
     let typed = matches!(parsed.feed_type, FeedType::Atom | FeedType::JSON);

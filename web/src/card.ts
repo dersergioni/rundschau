@@ -70,7 +70,7 @@ export function cardRow(card: Card, look: Look = "compact", tag: string | null =
   const meta = element("p", "meta");
   meta.append(source, " · ", time);
   if (card.discussion) {
-    const discussion = element("a", "discussion", "comments");
+    const discussion = element("a", "discussion", say("comments"));
     outside(discussion, card.discussion);
     meta.append(" · ", discussion);
   }
