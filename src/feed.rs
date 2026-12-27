@@ -60,12 +60,17 @@ pub fn parse(body: &[u8], feed_url: &str) -> Result<Feed, String> {
 
     // Atom and JSON Feed say of each text whether it is HTML, and RSS does not.
     let typed = matches!(parsed.feed_type, FeedType::Atom | FeedType::JSON);
+    let one_text = all_have_one_text(&parsed.entries);
     // Most feeds list the newest item first, and some the oldest. An item
     // without a time is sorted by the last time before it, and as the sort
     // is stable, keeps its place among its neighbours.
     let mut items: Vec<(i64, model::Entry)> = Vec::new();
     let mut last = i64::MAX;
-    for item in parsed.entries {
+    for mut item in parsed.entries {
+        if one_text {
+            item.summary = None;
+            item.content = None;
+        }
         last = time(&item).unwrap_or(last);
         items.push((last, item));
     }
@@ -82,6 +87,15 @@ pub fn parse(body: &[u8], feed_url: &str) -> Result<Feed, String> {
             .filter_map(|(_, item)| entry(item, typed, feed_url))
             .collect(),
     })
+}
+
+/// Whether all items of a feed have the same text. It is the text of none of
+/// them then, or of one at most: cicero.de gives each of its articles the
+/// text and the picture of the first one.
+fn all_have_one_text(items: &[model::Entry]) -> bool {
+    let same =
+        |a: &model::Entry, b: &model::Entry| a.summary == b.summary && a.content == b.content;
+    items.len() > 1 && items.windows(2).all(|pair| same(&pair[0], &pair[1]))
 }
 
 /// The entry that an item of the feed gives, or nothing when the item has
@@ -420,7 +434,7 @@ mod tests {
         let item = |link: &str, comments: &str| {
             format!(
                 "<item><title>t</title><link>{link}</link><guid>{link}</guid>
-                 <comments>{comments}</comments><description>About it</description></item>"
+                 <comments>{comments}</comments><description>About {link}</description></item>"
             )
         };
         let rss = format!(
@@ -437,18 +451,18 @@ mod tests {
             item("https://example.org/d", "https://example.org/d"),
         );
         let feed = parse(rss.as_bytes(), "https://example.org/feed").unwrap();
-        let found: Vec<(Option<&str>, &str)> = feed
+        let found: Vec<(Option<&str>, bool)> = feed
             .entries
             .iter()
-            .map(|e| (e.discussion_link.as_deref(), e.description.as_str()))
+            .map(|e| (e.discussion_link.as_deref(), !e.description.is_empty()))
             .collect();
         assert_eq!(
             found,
             [
-                (None, "About it"),
-                (None, "About it"),
-                (Some("https://example.org/item?id=2"), ""),
-                (None, "About it"),
+                (None, true),
+                (None, true),
+                (Some("https://example.org/item?id=2"), false),
+                (None, true),
             ]
         );
     }
@@ -649,6 +663,33 @@ mod tests {
                 ("script", None),
             ]
         );
+    }
+
+    #[test]
+    fn a_text_that_all_items_have_gives_none_of_them_a_description_or_a_picture() {
+        let item = |id: &str, picture: &str| {
+            format!(
+                "<item><guid>{id}</guid><title>{id}</title>
+                 <description>&lt;img src=\"https://example.org/{picture}.jpg\"&gt; About {picture}</description></item>"
+            )
+        };
+        let read = |items: &[String]| {
+            let feed = parse(&rss(&items.concat()), "https://example.org/feed").unwrap();
+            let given = |e: Entry| (e.description, e.picture.is_some());
+            feed.entries.into_iter().map(given).collect::<Vec<_>>()
+        };
+        let own = |picture: &str| (format!("About {picture}"), true);
+
+        let none = (String::new(), false);
+        assert_eq!(
+            read(&[item("a", "a"), item("b", "a")]),
+            [none.clone(), none]
+        );
+        assert_eq!(
+            read(&[item("a", "a"), item("b", "a"), item("c", "c")]),
+            [own("a"), own("a"), own("c")]
+        );
+        assert_eq!(read(&[item("a", "a")]), [own("a")]);
     }
 
     #[test]
