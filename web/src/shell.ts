@@ -1,6 +1,6 @@
 import { showAccount } from "./account.js";
 import { Panel, ask, renewPage } from "./api.js";
-import { showBookmarks } from "./bookmarks.js";
+import { BookmarksView, showBookmarks } from "./bookmarks.js";
 import { element } from "./dom.js";
 import { startFlags } from "./flags.js";
 import { startFolders } from "./folders.js";
@@ -61,9 +61,10 @@ export function startShell(): void {
   let view = new AbortController();
   // What the view does when the folders have changed.
   let foldersChanged: () => Promise<void> | void = () => {};
-  // What is on the screen: a timeline, or what a search has found in it.
+  // The list on the screen: a timeline, what a search has found in it, or the bookmarks.
   let timeline: TimelineView | null = null;
   let found: FoundView | null = null;
+  let bookmarks: BookmarksView | null = null;
 
   const isOpen = () => side.classList.contains("open");
   const wide = matchMedia("(min-width: 730px)");
@@ -115,7 +116,7 @@ export function startShell(): void {
   });
   startKeys(main, edge, bottom, isOpen);
   startPanel(part("panel-button") as HTMLButtonElement);
-  const looks = startLooks(part("looks"), () => (timeline ?? found)?.relook());
+  const looks = startLooks(part("looks"), () => (timeline ?? found ?? bookmarks)?.relook());
   // The words that the reader types stand in the address, so that a search is come back to.
   function seek(): void {
     if (route?.view !== "timeline") return;
@@ -204,14 +205,14 @@ export function startShell(): void {
     view = new AbortController();
     route = to;
     foldersChanged = () => {};
-    timeline = found = null;
+    timeline = found = bookmarks = null;
     if (byReader) open(false);
     main.replaceChildren();
     tools.replaceChildren();
     window.scrollTo(0, 0);
     draw();
     const shown = to?.view === "timeline" ? to : null;
-    looks.show(shown);
+    looks.show(to?.view === "bookmarks" ? "bookmarks" : shown);
     search.show(shown && shown.sought);
 
     const theirs = () => told.then(() => sources);
@@ -229,7 +230,7 @@ export function startShell(): void {
     if (to === null) main.append(element("p", "end", say("No such page")));
     else if (to.view === "sources") foldersChanged = showSources(frame);
     else if (to.view === "hidden") showHidden(frame);
-    else if (to.view === "bookmarks") showBookmarks(frame);
+    else if (to.view === "bookmarks") bookmarks = showBookmarks(frame);
     else if (to.view === "account") showAccount(frame);
     else if (to.sought) {
       found = showFound(to, frame);

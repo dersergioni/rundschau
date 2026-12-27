@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "./reader.js";
+import { expect, giveLook, test } from "./reader.js";
 
 const headlines = (page: Page) => page.locator(".card .headline");
 const title = (page: Page) => page.locator("#title");
@@ -104,19 +104,19 @@ test("the timeline of a source has a look of its own", async ({ page, reader }) 
   const news = reader.source("News");
   reader.entries(news, 2);
   await page.goto(`${reader.url}/source/${news}`);
-  const look = page.getByRole("button", { name: "Pictures" });
-  await look.click();
+  const look = page.getByRole("button", { name: /^Look: / });
+  await giveLook(page, "tiles");
   await expect(page.locator(".cards.tiles")).toBeVisible();
   await page.locator("#folders a", { hasText: "All" }).click();
-  await expect(look).toHaveAttribute("aria-pressed", "false");
+  await expect(look).toHaveAccessibleName("Look: list");
   await sourceOf(page, "News 1").click();
-  await expect(look).toHaveAttribute("aria-pressed", "true");
+  await expect(look).toHaveAccessibleName("Look: tiles");
 });
 
 test("a finger has room on the name of a source, and the headline keeps its own", async ({ reader }) => {
   const news = reader.source("News");
   reader.entries(news, 2);
-  for (const look of ["compact", "pictures"]) {
+  for (const look of ["compact", "small", "pictures"]) {
     const phone = await reader.device({ viewport: { width: 393, height: 852 }, hasTouch: true });
     await phone.addInitScript((all) => localStorage.setItem("looks", JSON.stringify({ all, own: {} })), look);
     await phone.goto(reader.url);

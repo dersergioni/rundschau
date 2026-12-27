@@ -688,8 +688,8 @@ select {
   align-items: center;
 }
 
-/* The sign of the switch is four tiles, filled while the pictures are shown. */
-#looks [aria-pressed="true"] path {
+/* The pictures in the sign of a look. */
+#looks .photo {
   fill: currentColor;
 }
 
@@ -1252,7 +1252,35 @@ select {
 }
 
 /*
- * The look with pictures: tiles, as many in a row as the screen has room
+ * The look with small pictures: the headline, under it the source and the
+ * bookmark, and the picture at the end of both. Without one, the text has
+ * the whole row.
+ */
+.card.small {
+  grid-template: "text media" 1fr "base media" auto / minmax(0, 1fr) auto;
+  gap: 8px 0;
+  padding: 12px 0;
+}
+
+.small .base {
+  grid-area: base;
+}
+
+/* As high as the line beside it for the row, so that a row ends with its text. */
+.small .bookmark {
+  margin-block: calc((20px - var(--control)) / 2);
+}
+
+.small .media {
+  grid-area: media;
+  width: 112px;
+  height: 84px;
+  margin-left: 12px;
+  background: none;
+}
+
+/*
+ * The look with large pictures: tiles, as many in a row as the screen has room
  * for, and it takes more of a wide screen than a list of rows does.
  */
 :root:has(.tiles) {

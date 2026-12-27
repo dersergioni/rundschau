@@ -2,9 +2,16 @@ import { Bookmark, Card, ask, post, remove } from "./api.js";
 import { cardRow } from "./card.js";
 import { button, element, tellWaiting } from "./dom.js";
 import { say } from "./language.js";
+import { lookOf, redraw } from "./looks.js";
 import { kept } from "./router.js";
 import type { Frame } from "./shell.js";
 import { inTurn } from "./turn.js";
+
+/** What the shell tells the bookmarks on the screen. */
+export type BookmarksView = {
+  /** Their look has changed. */
+  relook(): void;
+};
 
 /**
  * Shows the bookmarked entries, the last bookmarked first. They are asked
@@ -12,8 +19,10 @@ import { inTurn } from "./turn.js";
  * the bar takes away the bookmarks of the watched entries at once, and
  * "Undo" in its place puts them back until another press or another view.
  */
-export function showBookmarks(frame: Frame): void {
+export function showBookmarks(frame: Frame): BookmarksView {
   const { main, tools, signal } = frame;
+  // Until the bookmarks have come, there is nothing to draw anew.
+  let relook = () => {};
   const end = element("p", "end");
   main.replaceChildren(end);
   const told = tellWaiting(end, signal);
@@ -28,10 +37,12 @@ export function showBookmarks(frame: Frame): void {
     }
     told();
     if (signal.aborted) return;
-    const rows = cards.map((card) => ({ card, row: cardRow(card) }));
+    const inLook = () => cards.map((card) => ({ card, row: cardRow(card, lookOf("bookmarks")) }));
+    let rows = inLook();
     // The entries that the button has taken out of the list, and the bookmarks of its last press.
     const gone = new Set<number>();
     let taken: Bookmark[] = [];
+    const left = () => rows.filter(({ card }) => !gone.has(card.id));
 
     const list = element("ol", "cards bookmarks");
     const clear = button(say("Remove watched"), () =>
@@ -51,11 +62,11 @@ export function showBookmarks(frame: Frame): void {
 
     /** Shows the button that has work: "Remove watched" while the list shows a watched entry, and otherwise "Undo" after a press. */
     const showButtons = () => {
-      clear.hidden = !rows.some(({ card }) => card.opened && card.bookmarked && !gone.has(card.id));
+      clear.hidden = !left().some(({ card }) => card.opened && card.bookmarked);
       undo.hidden = !clear.hidden || taken.length === 0;
     };
     const draw = () => {
-      const shown = rows.filter(({ card }) => !gone.has(card.id));
+      const shown = left();
       list.replaceChildren(...shown.map(({ row }) => row));
       end.textContent = shown.length === 0 ? say("No bookmarks") : "";
       showButtons();
@@ -82,8 +93,15 @@ export function showBookmarks(frame: Frame): void {
     // An article opened from the list, or a bookmark pressed, changes what the button can take away.
     list.addEventListener("click", showButtons);
     list.addEventListener("auxclick", showButtons);
+    list.classList.toggle("tiles", lookOf("bookmarks") === "pictures");
     main.prepend(list);
     draw();
     window.scrollTo(0, kept().top ?? 0);
+    relook = () => {
+      rows = inLook();
+      const shown = left().map(({ row }) => row);
+      redraw(list, lookOf("bookmarks"), shown, frame.edge());
+    };
   });
+  return { relook: () => relook() };
 }

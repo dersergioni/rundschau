@@ -2,7 +2,7 @@ import { Card, FoundCards, Panel, ask } from "./api.js";
 import { cardFocus, cardRow } from "./card.js";
 import { button, element, failed, tellWaiting } from "./dom.js";
 import { say } from "./language.js";
-import { lookOf } from "./looks.js";
+import { lookOf, redraw } from "./looks.js";
 import { named, sourcesIn } from "./names.js";
 import { Scope, kept, queryOf, sourceAt } from "./router.js";
 import type { Sought } from "./search.js";
@@ -136,14 +136,7 @@ export function showFound(scope: Scope, frame: Frame): FoundView {
     },
     relook() {
       look = lookOf(scope);
-      // The card at the top edge stays there, and one that the edge cuts comes out from under it.
-      const edge = frame.edge();
-      const at = [...list.children].findIndex((card) => card.getBoundingClientRect().bottom > edge);
-      const top = () => list.children[at]?.getBoundingClientRect().top ?? edge;
-      const before = Math.max(top(), edge);
-      list.classList.toggle("tiles", look === "pictures");
-      list.replaceChildren(...shown.map(row));
-      window.scrollBy(0, top() - before);
+      redraw(list, look, shown.map(row), frame.edge());
     },
   };
 }

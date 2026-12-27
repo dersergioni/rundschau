@@ -483,6 +483,8 @@ export function showTimeline({ folder, tag, source }: Scope, frame: Frame): Time
   const column = new ResizeObserver(fit);
   column.observe(main);
   signal.addEventListener("abort", () => column.disconnect());
+  // A row that turns out to have no picture takes another height.
+  list.addEventListener("bare", keep);
   // A typeface that arrives late wraps the headlines anew.
   document.fonts.addEventListener("loadingdone", keep, { signal });
   document.addEventListener(

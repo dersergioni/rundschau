@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { Reader, expect, test } from "./reader.js";
+import { Reader, expect, giveLook, test } from "./reader.js";
 
 /** A source "News" with 30 seen and 60 unseen entries. */
 function news(reader: Reader): void {
@@ -139,7 +139,7 @@ test("on a phone the bar keeps its lines while the way back changes", async ({ p
   expect(await height()).toBe(one);
 
   // The place of the way back stays when the button goes.
-  await page.getByRole("button", { name: "Pictures" }).click();
+  await giveLook(page, "tiles");
   await expect(page.getByRole("button", { name: "For all" })).toBeVisible();
   const withForAll = await height();
   await from.click();
@@ -512,10 +512,14 @@ test("the card at the top edge stays there when the look changes", async ({ page
   await scrollTo(page, "News 20");
   await expect(page.getByRole("button", { name: "Read from here" })).toBeVisible();
 
-  const pictures = page.getByRole("button", { name: "Pictures" });
-  await pictures.click();
-  await expect(page.locator(".card.pictures")).toHaveCount(90);
-  expect(Math.abs(await belowBar(page, "News 20"))).toBeLessThan(2);
+  for (const [look, name] of [
+    ["small", "list with pictures"],
+    ["pictures", "tiles"],
+  ] as const) {
+    await giveLook(page, name);
+    await expect(page.locator(`.card.${look}`)).toHaveCount(90);
+    expect(Math.abs(await belowBar(page, "News 20"))).toBeLessThan(2);
+  }
   await expect(card(page, "News 29")).toHaveClass(/seen/);
 
   // Back from the tiles, the first one of the line at the top edge stands there.
@@ -526,13 +530,36 @@ test("the card at the top edge stays there when the look changes", async ({ page
   });
   expect(line.length).toBeGreaterThan(1);
   expect(line).toContain("News 20");
-  await pictures.click();
+  await giveLook(page, "list");
   await expect(page.locator(".card.pictures")).toHaveCount(0);
   expect(Math.abs(await belowBar(page, line[0]))).toBeLessThan(2);
   expect((await reader.unseen())[0]).toBe("News 31");
 });
 
-/** Opens the common timeline in the look with pictures. */
+test("the card at the top edge stays there when the rows above it turn out to have no picture", async ({
+  page,
+  reader,
+}) => {
+  const source = reader.source("News");
+  reader.entries(source, 90, 60);
+  reader.pictures(source);
+  let answer = () => {};
+  const asked = new Promise<void>((done) => (answer = done));
+  await page.route("**/picture", async (route) => {
+    await asked;
+    await route.fulfill({ status: 404 });
+  });
+  await page.goto(reader.url);
+  await giveLook(page, "list with pictures");
+  await scrollTo(page, "News 50");
+  const height = async () => (await card(page, "News 49").boundingBox())!.height;
+  const before = await height();
+  answer();
+  await expect.poll(height).toBeLessThan(before);
+  expect(Math.abs(await belowBar(page, "News 50"))).toBeLessThan(2);
+});
+
+/** Opens the common timeline in the look with tiles. */
 async function openTiles(page: Page, reader: Reader): Promise<void> {
   await page.goto(reader.url);
   await page.evaluate(() => localStorage.setItem("looks", JSON.stringify({ all: "pictures", own: {} })));

@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "./reader.js";
+import { expect, giveLook, test } from "./reader.js";
 
 const bookmark = (page: Page, headline: string) =>
   page.locator(".card").filter({ hasText: headline }).getByRole("button", { name: "Bookmark" });
@@ -11,14 +11,18 @@ test("a bookmarked entry stands in the list of bookmarks until its bookmark goes
   await bookmark(page, "News 4").click();
   await expect(bookmark(page, "News 4")).toHaveAttribute("aria-pressed", "true");
 
-  // The entry is marked as a whole, in the other look as well.
+  // The entry is marked as a whole, in the other looks as well.
   const marked = page.locator(".card.bookmarked .headline");
   await expect(marked).toHaveText(["News 2", "News 4"]);
-  const look = page.getByRole("button", { name: "Pictures" });
-  await look.click();
-  await expect(page.locator(".card.pictures")).toHaveCount(5);
-  await expect(marked).toHaveText(["News 2", "News 4"]);
-  await look.click();
+  for (const [look, name] of [
+    ["small", "list with pictures"],
+    ["pictures", "tiles"],
+  ] as const) {
+    await giveLook(page, name);
+    await expect(page.locator(`.card.${look}`)).toHaveCount(5);
+    await expect(marked).toHaveText(["News 2", "News 4"]);
+  }
+  await giveLook(page, "list");
 
   await page.getByRole("link", { name: "Bookmarks" }).click();
   await expect(page).toHaveTitle("Bookmarks - rundschau");
@@ -115,6 +119,38 @@ test("the bookmarks of the watched entries go with one press and come back on Un
   await expect(headlines).toHaveText(["News 2"]);
   await expect(clear).toBeHidden();
   await expect(undo).toBeHidden();
+});
+
+test("the bookmarks have a look of their own", async ({ page, reader }) => {
+  const news = reader.source("News");
+  reader.entries(news, 3);
+  reader.pictures(news);
+  await page.goto(reader.url);
+  for (const headline of ["News 1", "News 2"]) await bookmark(page, headline).click();
+  await page.getByRole("link", { name: "Bookmarks" }).click();
+  const headlines = page.locator(".card .headline");
+  await expect(headlines).toHaveText(["News 2", "News 1"]);
+  await giveLook(page, "list with pictures");
+  await expect(page.locator(".card.small .picture")).toHaveCount(2);
+  await expect(headlines).toHaveText(["News 2", "News 1"]);
+
+  // It is kept, and the timeline has the look that it had.
+  await page.reload();
+  await expect(page.locator(".card.small")).toHaveCount(2);
+  await page.getByRole("link", { name: /^All(,|$)/ }).click();
+  await expect(page.locator(".card")).toHaveCount(3);
+  await expect(page.locator(".picture")).toHaveCount(0);
+
+  // "For all" of a timeline reaches the bookmarks, and theirs the timelines.
+  await giveLook(page, "tiles");
+  const forAll = page.getByRole("button", { name: "For all" });
+  await forAll.click();
+  await page.getByRole("link", { name: "Bookmarks" }).click();
+  await expect(page.locator(".tiles .card.pictures")).toHaveCount(2);
+  await giveLook(page, "list with pictures");
+  await forAll.click();
+  await page.getByRole("link", { name: /^All(,|$)/ }).click();
+  await expect(page.locator(".card.small")).toHaveCount(3);
 });
 
 test("an entry whose bookmark is on its way stands in the list already", async ({ page, reader }) => {

@@ -16,23 +16,23 @@ function outside(link: HTMLAnchorElement, address: string): void {
 }
 
 /**
- * The upper part of a tile: the picture of the entry, and without one its
- * description. It has its size from the start, so that a picture that
- * arrives, or does not, moves nothing.
+ * The place of the picture of an entry. It has its size from the start, so
+ * that a picture that arrives moves nothing. `missing` is told when one that
+ * was to come does not.
  */
-function media(card: Card): HTMLElement {
+function media(card: Card, missing: () => void): HTMLElement {
   const media = element("div", "media");
-  const about = () => media.replaceChildren(...(card.description ? [element("p", "about", card.description)] : []));
-  if (!card.picture) {
-    about();
-    return media;
-  }
+  if (!card.picture) return media;
   const picture = element("img", "picture");
   picture.src = `/api/entries/${card.id}/picture`;
   picture.alt = "";
   picture.loading = "lazy";
   picture.decoding = "async";
-  picture.onerror = about;
+  picture.onerror = () => {
+    // The card itself keeps this, for a row that is drawn anew from it.
+    card.picture = false;
+    missing();
+  };
   if (card.link) {
     // The headline is the link of the card for a keyboard and for a screen reader.
     const link = element("a");
@@ -52,13 +52,16 @@ function media(card: Card): HTMLElement {
  * link to the timeline of that source, its time, a link to its discussion
  * when it has one, and its bookmark. Once the reader has opened its article
  * it is fainter and says "watched" in its upper left corner. In the look
- * "compact" it is a row. In the look "pictures" it is a tile, with its picture
- * or its description above the headline. `tag` is the one that narrows the list.
+ * "compact" it is a row, and in the look "small" one with its picture at the
+ * end. A row that turns out to have no picture gives the room to its text and
+ * tells so with the event "bare". In the look "pictures" the entry is a tile,
+ * with its picture or its description above the headline. `tag` is the one
+ * that narrows the list.
  */
-export function cardRow(card: Card, look: Look = "compact", tag: string | null = null): HTMLLIElement {
+export function cardRow(card: Card, look: Look, tag: string | null = null): HTMLLIElement {
   const tile = look === "pictures";
-  const row = element("li", tile ? "card pictures" : "card");
-  // The text of a row stands in a column of its own beside the bookmark. A tile holds it itself.
+  const row = element("li", look === "compact" ? "card" : `card ${look}`);
+  // The text of a row stands in a place of its own. A tile holds it itself.
   const text = tile ? row : element("div");
   const watched = element("span", "watched", say("watched"));
   const headline = element(card.link ? "a" : "span", "headline", card.headline);
@@ -117,13 +120,28 @@ export function cardRow(card: Card, look: Look = "compact", tag: string | null =
   };
   show();
 
-  if (tile) {
-    const base = element("div", "base");
-    base.append(meta, bookmark);
-    row.append(media(card), headline, base);
-  } else {
+  if (look === "compact") {
     text.append(headline, meta);
     row.append(text, bookmark);
+  } else {
+    const base = element("div", "base");
+    base.append(meta, bookmark);
+    if (tile) {
+      const about = card.description ? [element("p", "about", card.description)] : [];
+      const place = media(card, () => place.replaceChildren(...about));
+      if (!card.picture) place.append(...about);
+      row.append(place, headline, base);
+    } else {
+      text.append(headline);
+      row.append(text, base);
+      if (card.picture) {
+        const place = media(card, () => {
+          place.remove();
+          row.dispatchEvent(new Event("bare", { bubbles: true }));
+        });
+        row.append(place);
+      }
+    }
   }
   showOpened();
   return row;

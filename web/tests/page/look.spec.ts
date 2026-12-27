@@ -1,4 +1,4 @@
-import { expect, test } from "./reader.js";
+import { expect, giveLook, test } from "./reader.js";
 
 /** Width and height of an iPhone, an iPad and a Mac, upright and on the side. */
 const SCREENS = [
@@ -240,7 +240,7 @@ test("nothing reaches beyond the screen", async ({ page, reader }) => {
   reader.entries(source, 30, 10);
   reader.pictures(source);
   await page.goto(reader.url);
-  for (const look of ["compact", "pictures"]) {
+  for (const look of ["compact", "small", "pictures"]) {
     await page.evaluate((all) => localStorage.setItem("looks", JSON.stringify({ all, own: {} })), look);
     for (const [width, height] of SCREENS) {
       await page.setViewportSize({ width, height });
@@ -265,6 +265,30 @@ test("nothing reaches beyond the screen", async ({ page, reader }) => {
   }
 });
 
+test("a list with pictures has a small one at the end of each row, and a row without one is all text", async ({
+  page,
+  reader,
+}) => {
+  const story = reader.source("Photo story");
+  reader.entries(story, 3);
+  reader.pictures(story);
+  reader.entries(reader.source("News"), 1);
+  // The picture of the first entry turns out not to be there.
+  await page.route("**/api/entries/1/picture", (route) => route.fulfill({ status: 404 }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(reader.url);
+  await expect(page.locator(".card")).toHaveCount(4);
+  await giveLook(page, "list with pictures");
+  await expect(page.locator(".media")).toHaveCount(2);
+  const row = (headline: string) => page.locator(".card").filter({ hasText: headline });
+  const box = async (headline: string, part: string) => (await row(headline).locator(part).boundingBox())!;
+  const [picture, text] = [await box("Photo story 2", ".media"), await box("Photo story 2", ".headline")];
+  expect([picture.width, picture.height, picture.x + picture.width]).toEqual([112, 84, 374]);
+  expect(text.x + text.width).toBe(picture.x - 12);
+  for (const bare of ["Photo story 1", "News 1"]) expect((await box(bare, ".headline")).width).toBe(358);
+  await expect(row("Photo story 3").locator(".media a")).toHaveAttribute("href", "https://example.org/3");
+});
+
 test("a timeline shows tiles with pictures when the reader chooses so", async ({ page, reader }) => {
   const photo = reader.folder("Photo");
   const story = reader.source("Photo story", photo);
@@ -274,18 +298,18 @@ test("a timeline shows tiles with pictures when the reader chooses so", async ({
   reader.entries(news, 2);
   reader.described(news);
   await page.goto(`${reader.url}/folder/${photo}`);
-  const pictures = page.getByRole("button", { name: "Pictures" });
+  const look = page.getByRole("button", { name: /^Look: / });
   const forAll = page.getByRole("button", { name: "For all" });
   const drawn = () =>
     page.locator(".picture").evaluateAll((all) => all.filter((p) => (p as HTMLImageElement).naturalWidth > 0).length);
   await expect(page.locator(".card")).toHaveCount(3);
-  await expect(pictures).toHaveAttribute("aria-pressed", "false");
+  await expect(look).toHaveAccessibleName("Look: list");
   await expect(page.locator(".picture")).toHaveCount(0);
   await expect(forAll).toBeHidden();
 
   // The tiles stand side by side.
-  await pictures.click();
-  await expect(pictures).toHaveAttribute("aria-pressed", "true");
+  await giveLook(page, "tiles");
+  await expect(page.locator(".card.pictures")).toHaveCount(3);
   await expect.poll(drawn).toBe(3);
   const tops = await page.locator(".card").evaluateAll((all) => all.map((card) => card.getBoundingClientRect().top));
   expect(new Set(tops).size).toBe(1);
@@ -296,11 +320,11 @@ test("a timeline shows tiles with pictures when the reader chooses so", async ({
   await page.getByRole("link", { name: /^All(,|$)/ }).click();
   await expect(page.locator(".card")).toHaveCount(5);
   await expect(page.locator(".picture")).toHaveCount(0);
-  await expect(pictures).toHaveAttribute("aria-pressed", "false");
+  await expect(look).toHaveAccessibleName("Look: list");
 
-  // "For all" is offered after a change of the look, and gives that look to every view.
+  // "For all" is offered after a change of the look, and gives that look to every list.
   await expect(forAll).toBeHidden();
-  await pictures.click();
+  await giveLook(page, "tiles");
   await expect(page.locator(".card.pictures")).toHaveCount(5);
   await forAll.click();
   await expect(forAll).toBeHidden();
@@ -399,14 +423,15 @@ test("where the screen has room, the bar and the cards stay put when the look ch
       }),
     );
   const before = await places();
-  const look = page.getByRole("button", { name: "Pictures" });
   const panel = page.getByRole("button", { name: "Side panel" });
 
-  // The bar keeps its places in both looks, with "For all" offered or not.
-  await look.click();
-  await expect(page.locator(".for-all")).toBeVisible();
-  expect((await places()).slice(0, 5)).toEqual(before.slice(0, 5));
-  await look.click();
+  // The bar keeps its places in every look, with "For all" offered or not.
+  for (const look of ["list with pictures", "tiles"] as const) {
+    await giveLook(page, look);
+    await expect(page.locator(".for-all")).toBeVisible();
+    expect((await places()).slice(0, 5)).toEqual(before.slice(0, 5));
+  }
+  await giveLook(page, "list");
   expect(await places()).toEqual(before);
 
   // The cards stand in the middle, and with the panel gone they are still there.
@@ -417,7 +442,10 @@ test("where the screen has room, the bar and the cards stay put when the look ch
   expect(card[1] as number).toBeCloseTo(1440 - (card[2] as number), 0);
 });
 
-test("the place in the timeline stays when the side panel goes and comes, in both looks", async ({ page, reader }) => {
+test("the place in the timeline stays when the side panel goes and comes, in rows and in tiles", async ({
+  page,
+  reader,
+}) => {
   reader.entries(reader.source("News"), 200, 120);
   const panel = page.getByRole("button", { name: "Side panel" });
   // The page takes in a change at the next frame, before the screen shows it.
@@ -432,16 +460,16 @@ test("the place in the timeline stays when the side panel goes and comes, in bot
     });
   // Where the panel leaves the tiles as many in a line, and where it does not.
   for (const width of [1440, 1180])
-    for (const pictures of [false, true]) {
+    for (const look of ["list", "tiles"] as const) {
       await page.setViewportSize({ width, height: 800 });
       await page.goto(reader.url);
       await expect(page.locator(".card").first()).toBeVisible();
-      if (pictures) await page.getByRole("button", { name: "Pictures" }).click();
+      await giveLook(page, look);
       // At once, as a wheel scrolls smoothly in some browsers.
       await page.evaluate(() => window.scrollBy(0, 900));
       await settled();
       const at = await top();
-      const where = `${width} px, pictures: ${pictures}`;
+      const where = `${width} px, ${look}`;
       expect(at, where).toBeGreaterThan(121);
 
       // A line of tiles of another length begins a few entries earlier.
@@ -452,7 +480,6 @@ test("the place in the timeline stays when the side panel goes and comes, in bot
         expect(at - (await top()), where).toBeGreaterThanOrEqual(0);
         expect(at - (await top()), where).toBeLessThan(4);
       }
-      if (pictures) await page.getByRole("button", { name: "Pictures" }).click();
     }
 });
 

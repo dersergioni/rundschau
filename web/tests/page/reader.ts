@@ -211,4 +211,10 @@ export const test = base.extend<{ reader: Reader }>({
   },
 });
 
+/** Gives the list on the screen a look, with presses of the switch that goes through them in turn. */
+export async function giveLook(page: Page, look: "list" | "list with pictures" | "tiles"): Promise<void> {
+  const next = page.getByRole("button", { name: /^Look: / });
+  while ((await next.getAttribute("aria-label")) !== `Look: ${look}`) await next.click();
+}
+
 export { expect } from "@playwright/test";

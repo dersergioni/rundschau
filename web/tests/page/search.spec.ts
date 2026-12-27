@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "./reader.js";
+import { expect, giveLook, test } from "./reader.js";
 
 const field = (page: Page) => page.getByRole("textbox", { name: "Headline or source" });
 const found = (page: Page) => page.locator(".card .headline");
@@ -115,7 +115,7 @@ test("what is found comes page by page, in the look of the timeline", async ({ p
   await expect(found(page).nth(50)).toBeFocused();
   await expect(page.getByRole("button", { name: "More" })).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Pictures" }).click();
+  await giveLook(page, "tiles");
   await expect(page.locator(".card.pictures")).toHaveCount(60);
   await clear(page).click();
   await expect(page.locator(".mark")).toBeAttached();
@@ -145,14 +145,15 @@ test("a change of the look keeps the place among what is found", async ({ page, 
     }, headline);
 
   await page.evaluate(() => window.scrollTo(0, 1000));
-  for (const pictures of ["true", "false"]) {
+  const next = page.getByRole("button", { name: /^Look: / });
+  for (const look of ["list with pictures", "tiles", "list"]) {
     const read = await top();
-    await page.getByRole("button", { name: "Pictures" }).click();
-    await expect(page.getByRole("button", { name: "Pictures" })).toHaveAttribute("aria-pressed", pictures);
+    await next.click();
+    await expect(next).toHaveAccessibleName(`Look: ${look}`);
     expect(await under(read), read).toBeGreaterThanOrEqual(0);
     expect(await under(read), read).toBeLessThan(30);
     // Into the middle of a tile, which is higher than a row.
-    if (pictures === "true") await page.evaluate(() => window.scrollBy(0, 150));
+    if (look === "tiles") await page.evaluate(() => window.scrollBy(0, 150));
   }
 });
 
