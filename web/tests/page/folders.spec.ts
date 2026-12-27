@@ -269,6 +269,7 @@ test("on a phone the menu stays while a folder unfolds, and a long name takes on
   const long = reader.source("The long story of the photographs that were never developed", photo);
   reader.entries(long, 3);
   await page.goto(reader.url);
+  await expect(page.locator("#here")).toHaveText("All");
   await page.locator("#menu-button").tap();
   await unfold(page, "Photo").tap();
   const leaf = page.locator("#folders .leaves a");

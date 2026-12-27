@@ -44,6 +44,7 @@ test("on a phone a long folder name takes more lines, and its number stays at th
   reader.entries(reader.source("Songs", reader.folder("Music")), 5);
   const phone = await reader.device({ viewport: { width: 393, height: 690 }, hasTouch: true });
   await phone.goto(reader.url);
+  await expect(phone.locator("#here")).toHaveText("All");
   await phone.getByRole("button", { name: "menu" }).tap();
   const link = (name: string) => phone.locator("#menu a").filter({ hasText: name });
   await expect(link(long).locator(".count")).toHaveText("30");
@@ -328,6 +329,7 @@ test("the menu scrolls behind the row of its button", async ({ page, reader }) =
   for (let i = 0; i < 20; i++) reader.folder(`Folder ${i}`);
   await page.setViewportSize({ width: 390, height: 600 });
   await page.goto(reader.url);
+  await expect(page.locator("#here")).toHaveText("All");
   const button = page.getByRole("button", { name: "menu" });
   await button.click();
   const row = (await page.locator("#menu .last").boundingBox())!;
@@ -463,6 +465,7 @@ test("the narrow side panel lays the folders over the page until one is chosen, 
   const folders = page.getByRole("button", { name: "Folders and tags" });
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(reader.url);
+  await expect(folder).toBeVisible();
   await page.getByRole("button", { name: "Side panel" }).click();
   await expect(folder).toBeHidden();
 
