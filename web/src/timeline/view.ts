@@ -68,11 +68,13 @@ export function showTimeline({ folder, tag, source }: Scope, frame: Frame): Time
   // edge is above the reading position, and otherwise "Undo" while the last
   // skip can be undone.
   const undo = element("button", "", say("Undo"));
-  const from = element("button", "", say("Read from here"));
+  const from = element("button", "from", say("Read from here"));
   const back = element("span", "back");
   back.append(undo, from);
   let undoable = false;
   let above = false;
+  // Whether the top edge is among the seen rows that the page itself shows above the reading position.
+  let atLine = false;
   // Shown while there is something to skip.
   const newest = element("button", "newest", say("Skip to newest"));
   newest.hidden = true;
@@ -91,7 +93,7 @@ export function showTimeline({ folder, tag, source }: Scope, frame: Frame): Time
   // The element at the top edge, its distance from the edge and its height, kept when the layout changes.
   type Held = { el: Element; offset: number; height: number };
   let held: Held | null = null;
-  // What `held` was when the view was loaded.
+  // What `held` was when the page put the line in its place.
   let rest: Held = { el: end, offset: 0, height: 0 };
   // Whether a card has passed the top edge since the view was loaded.
   let marked = false;
@@ -131,7 +133,7 @@ export function showTimeline({ folder, tag, source }: Scope, frame: Frame): Time
     end.append(" ", add);
   }
 
-  /** Loads the view and puts the line of the reading position in its place on the screen. */
+  /** Loads the view, from the line of the reading position. */
   async function load(): Promise<void> {
     if (renewPage()) return;
     const opened = await ask<Opened>(`/api/timeline?${view}`, signal);
@@ -145,7 +147,13 @@ export function showTimeline({ folder, tag, source }: Scope, frame: Frame): Time
     if (timeline.unseenFrom > 0) list.insertBefore(mark, rows[timeline.unseenFrom] ?? null);
     align();
     tellEnd();
+    toLine();
+    seeEnd();
+    newest.hidden = !timeline.unseenLeft;
+  }
 
+  /** Puts the line of the reading position in its place on the screen. */
+  function toLine(): void {
     // Without seen entries the first card stands at the top edge. With less than a screen of unseen entries the page stops at its end, short of this.
     const top = frame.edge();
     const [place, at] =
@@ -154,10 +162,8 @@ export function showTimeline({ folder, tag, source }: Scope, frame: Frame): Time
     marked = false;
     hold();
     if (held) rest = { ...held };
-    above = false;
-    showWayBack();
-    seeEnd();
-    newest.hidden = !timeline.unseenLeft;
+    // Now measured from there.
+    hold();
   }
 
   /** Loads the view again after another device has changed it, and the folders, which it may have changed too. */
@@ -323,9 +329,9 @@ export function showTimeline({ folder, tag, source }: Scope, frame: Frame): Time
     const el = rows[at] ?? end;
     const box = el.getBoundingClientRect();
     held = { el, offset: box.top - top, height: box.height };
-    // The seen rows that the page itself shows above the reading position do not count.
-    const asLoaded = !marked && rest.el.getBoundingClientRect().top - top < rest.offset + 1;
-    above = at < timeline.unseenFrom && !asLoaded;
+    const before = at < timeline.unseenFrom;
+    atLine = before && !marked && rest.el.getBoundingClientRect().top - top < rest.offset + 1;
+    above = before && !atLine;
     showWayBack();
   }
 
@@ -359,6 +365,7 @@ export function showTimeline({ folder, tag, source }: Scope, frame: Frame): Time
     held = { el: held.el, offset, height: box.height };
     const moved = box.top - frame.edge() - offset;
     if (Math.abs(moved) >= 1) window.scrollBy(0, moved);
+    if (atLine) rest.offset = rest.el.getBoundingClientRect().top - frame.edge();
   }
 
   /** A time shown as a clock becomes a date when its day is over. */
@@ -368,7 +375,11 @@ export function showTimeline({ folder, tag, source }: Scope, frame: Frame): Time
     }
   }
 
-  /** Draws the rows anew in the look that the timeline has now. The row at the top edge stays there. */
+  /**
+   * Draws the rows anew in the look that the timeline has now. The row at the
+   * top edge stays there, and a reader who has not left the line has it in
+   * its place again.
+   */
   function relook(): void {
     look = lookOf(scope);
     list.classList.toggle("tiles", look === "pictures");
@@ -380,7 +391,8 @@ export function showTimeline({ folder, tag, source }: Scope, frame: Frame): Time
       return el;
     });
     align();
-    keep();
+    if (atLine) toLine();
+    else keep();
   }
 
   // Whether a press that moves the reading position waits for its turn.

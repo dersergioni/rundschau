@@ -815,6 +815,19 @@ select {
   }
 }
 
+/* The bar of a phone is one line. "Skip to newest" gives way where it has no room beside the way back and "For all", or beside "Read from here" alone. */
+@media (max-width: 499.98px) {
+  #bar:has(.for-all:not([hidden])) .back:has(> :not([hidden])) + .newest {
+    display: none;
+  }
+}
+
+@media (max-width: 409.98px) {
+  .back:has(> .from:not([hidden])) + .newest {
+    display: none;
+  }
+}
+
 /* "Undo" and "Read from here" share one place, as wide as the wider of them. */
 .back {
   position: relative;
@@ -1212,6 +1225,10 @@ select {
   line-height: 20px;
   color: var(--muted);
   overflow-wrap: anywhere;
+}
+
+.meta time {
+  white-space: nowrap;
 }
 
 /* Links that stand in every row, so the line under them is fainter than their words. */

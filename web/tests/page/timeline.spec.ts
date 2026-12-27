@@ -120,33 +120,40 @@ test("read from here returns to an entry that was seen", async ({ page, reader }
   expect((await reader.unseen())[0]).toBe("News 20");
 });
 
-test("on a phone the bar keeps its lines while the way back changes", async ({ page, reader }) => {
-  news(reader);
-  await page.setViewportSize({ width: 375, height: 667 });
-  await page.goto(reader.url);
-  const height = async () => (await page.locator("#bar").boundingBox())!.height;
-  const one = await height();
-  const undo = page.getByRole("button", { name: "Undo" });
-  const from = page.getByRole("button", { name: "Read from here" });
-  await page.getByRole("button", { name: "Skip to newest" }).click();
-  await expect(undo).toBeVisible();
-  expect(await height()).toBe(one);
+for (const width of [375, 412, 500])
+  test(`the bar of a phone ${width} px wide is one line, whatever buttons it has`, async ({ page, reader }) => {
+    news(reader);
+    await page.setViewportSize({ width, height: 667 });
+    await page.goto(reader.url);
+    const height = async () => (await page.locator("#bar").boundingBox())!.height;
+    const one = await height();
+    const undo = page.getByRole("button", { name: "Undo" });
+    const from = page.getByRole("button", { name: "Read from here" });
+    const newest = page.getByRole("button", { name: "Skip to newest" });
+    await expect(newest).toBeVisible();
 
-  // Above the reading position "Read from here" takes the place of "Undo".
-  await scrollTo(page, "News 50");
-  await expect(from).toBeVisible();
-  await expect(undo).toBeHidden();
-  expect(await height()).toBe(one);
+    // "Skip to newest" stays beside the others where it has room.
+    await scrollTo(page, "News 20");
+    await expect(from).toBeVisible();
+    await expect(newest).toBeVisible({ visible: width >= 412 });
+    expect(await height()).toBe(one);
+    await giveLook(page, "tiles");
+    await expect(page.getByRole("button", { name: "For all" })).toBeVisible();
+    await expect(newest).toBeVisible({ visible: width >= 500 });
+    expect(await height()).toBe(one);
+    await from.click();
+    await expect(from).toBeHidden();
+    await expect(newest).toBeVisible();
+    expect(await height()).toBe(one);
 
-  // The place of the way back stays when the button goes.
-  await giveLook(page, "tiles");
-  await expect(page.getByRole("button", { name: "For all" })).toBeVisible();
-  const withForAll = await height();
-  await from.click();
-  await expect(from).toBeHidden();
-  await expect(undo).toBeHidden();
-  expect(await height()).toBe(withForAll);
-});
+    await newest.click();
+    await expect(undo).toBeVisible();
+    expect(await height()).toBe(one);
+    await scrollTo(page, "News 50");
+    await expect(from).toBeVisible();
+    await expect(undo).toBeHidden();
+    expect(await height()).toBe(one);
+  });
 
 test("a dot parts the two buttons of the bar while both are there", async ({ page, reader }) => {
   news(reader);
@@ -534,6 +541,44 @@ test("the card at the top edge stays there when the look changes", async ({ page
   await expect(page.locator(".card.pictures")).toHaveCount(0);
   expect(Math.abs(await belowBar(page, line[0]))).toBeLessThan(2);
   expect((await reader.unseen())[0]).toBe("News 31");
+});
+
+test("the line stays in its place when the look changes before the reader has moved", async ({ page, reader }) => {
+  const source = reader.source("News");
+  reader.entries(source, 90, 30);
+  reader.pictures(source);
+  await page.goto(reader.url);
+  await expect(page.getByRole("button", { name: "Skip to newest" })).toBeVisible();
+  for (const look of ["list with pictures", "tiles", "list", "tiles", "list with pictures"] as const) {
+    await giveLook(page, look);
+    // The scroll of the page itself has been told by then.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done))));
+    expect(await lineAt(page), look).toBeCloseTo(1 / 6, 2);
+    await expect(page.getByRole("button", { name: "Read from here" }), look).toBeHidden();
+  }
+});
+
+test("a row at the top edge that loses its picture offers no way back", async ({ page, reader }) => {
+  const source = reader.source("News");
+  reader.entries(source, 90, 30);
+  reader.pictures(source);
+  let answer = () => {};
+  const asked = new Promise<void>((done) => (answer = done));
+  await page.route("**/picture", async (route) => {
+    await asked;
+    await route.fulfill({ status: 404 });
+  });
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.goto(reader.url);
+  await page.evaluate(() => localStorage.setItem("looks", JSON.stringify({ all: "small", own: {} })));
+  await page.reload();
+  const height = async () => (await card(page, "News 29").boundingBox())!.height;
+  const before = await height();
+  answer();
+  await expect.poll(height).toBeLessThan(before);
+  await page.evaluate(() => window.dispatchEvent(new Event("scroll")));
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done))));
+  await expect(page.getByRole("button", { name: "Read from here" })).toBeHidden();
 });
 
 test("the card at the top edge stays there when the rows above it turn out to have no picture", async ({

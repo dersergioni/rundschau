@@ -34,7 +34,7 @@ It is not a public service: nobody signs up, and every choice here serves the on
 - Seen entries stay above the reading position, dimmed, in the order in which they were seen. Scrolling up rewinds through them.
 - A line marks the place where the reader stopped the last time. The timeline opens with it a sixth of the way down the screen, under the end of the last seen entries, so that what waits fills the rest.
 - Scrolling up changes no mark. After scrolling back the reader can press "read from here", which returns to unseen every entry below the top edge of the screen.
-- A "skip to newest" button, shown while the view has unseen entries, marks the whole backlog of the view as seen. The skipped entries stay above the reading position like any seen entry. The press can be undone until the next entry is seen. Above the reading position "read from here" takes the place of the undo button.
+- A "skip to newest" button, shown while the view has unseen entries, marks the whole backlog of the view as seen. The skipped entries stay above the reading position like any seen entry. The press can be undone until the next entry is seen. Above the reading position "read from here" takes the place of the undo button. On a phone the bar at the lower edge is one line, and "skip to newest" gives way where it has no room beside the other buttons.
 - A timeline without entries says so, and, unless it is that of one source, links to the page of the sources.
 
 ## Cards

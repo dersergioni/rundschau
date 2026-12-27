@@ -40,7 +40,7 @@ export const FR: Record<Phrase, string> = {
 
   // The timeline and its cards.
   "Skip to newest": "Au plus récent",
-  "Read from here": "Lire à partir d'ici",
+  "Read from here": "Lire d'ici",
   Undo: "Annuler",
   "Unseen from here": "Non lues à partir d'ici",
   "More has come": "Du nouveau est arrivé",
