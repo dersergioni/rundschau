@@ -1,4 +1,4 @@
-import { FETCHING_WITHIN, Folder, Found, Imported, Source, Sources, ask, patch, post, put, remove } from "./api.js";
+import { FETCHING_WITHIN, Folder, Found, Imported, Source, Sources, askAnew, patch, post, put, remove } from "./api.js";
 import { button, closesField, element, exactField, isTouched, listRow, outcome, redraw, tellFailure } from "./dom.js";
 import { say, sayIfKnown } from "./language.js";
 import { keep, kept, sourceAt } from "./router.js";
@@ -521,17 +521,14 @@ export function showSources(frame: Frame): () => Promise<void> {
     redraw(list, () => list.replaceChildren(...sections()));
   }
 
+  const askList = askAnew<Sources>("/api/sources", signal);
   /** Loads the list, at first and after every change. */
   async function load(): Promise<void> {
     const row = changedIn;
     changedIn = null;
-    try {
-      listed = await ask<Sources>("/api/sources", signal);
-    } catch {
-      // The reader has left before an answer came.
-      return;
-    }
-    if (signal.aborted) return;
+    const now = await askList();
+    if (now === null) return;
+    listed = now;
     // A picked source that is gone is picked no more.
     if (!listed.sources.some((s) => s.id === picked)) picked = null;
     drawFrame();

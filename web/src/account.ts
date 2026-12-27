@@ -1,4 +1,4 @@
-import { Account, Device, Invitation, Person, ask, patch, post, put, remove } from "./api.js";
+import { Account, Device, Invitation, Person, askAnew, patch, post, put, remove } from "./api.js";
 import { button, element, listRow, outcome, redraw, tellFailure } from "./dom.js";
 import { field, form, newPassword } from "./door.js";
 import { say, sayIfKnown } from "./language.js";
@@ -200,15 +200,13 @@ export function showAccount(frame: Frame): void {
     ofOwner.hidden = !is_owner;
   }
 
+  const askAccount = askAnew<Account>("/api/account", signal);
   /** Loads the account, at first and after every change. */
   async function load(): Promise<void> {
-    try {
-      account = await ask<Account>("/api/account", signal);
-    } catch {
-      // The reader has left before an answer came, or is signed out.
-      return;
-    }
-    if (!signal.aborted) draw();
+    const now = await askAccount();
+    if (now === null) return;
+    account = now;
+    draw();
   }
 
   // What only the owner sees.

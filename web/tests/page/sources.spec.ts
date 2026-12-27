@@ -415,6 +415,40 @@ test("a source that has failed for more than a day says so", async ({ page, read
   await expect(page.locator(".item").filter({ hasText: "Gone" }).locator(".failing")).toContainText("HTTP 404");
 });
 
+test("the list of sources shows the last change when an older answer comes after it", async ({ page, reader }) => {
+  reader.folder("Photo");
+  reader.source("News");
+  await page.goto(`${reader.url}/sources`);
+  await button(page, "Edit News").click();
+
+  // The list that the first change asks for is told before the second change and comes after it.
+  let asked = 0;
+  let told = () => {};
+  const old = new Promise<void>((done) => (told = done));
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route("**/api/sources", async (route) => {
+    const first = ++asked === 1;
+    const response = await route.fetch();
+    if (first) {
+      told();
+      await held;
+    }
+    await route.fulfill({ response });
+  });
+  await page.getByLabel("Title of the source").fill("Daily news");
+  await page.keyboard.press("Enter");
+  await old;
+  await page.getByLabel("Folder of the source").selectOption({ label: "Photo" });
+  await button(page, "Done").click();
+  await expect(under(page, "Photo")).toHaveText(["Daily news"]);
+  const late = page.waitForResponse("**/api/sources");
+  release();
+  await late;
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
+  await expect(under(page, "Photo")).toHaveText(["Daily news"]);
+});
+
 test("a change of the folders leaves the list of sources as the reader has it", async ({ page, reader }) => {
   reader.source("News");
   await page.setViewportSize({ width: 390, height: 844 });

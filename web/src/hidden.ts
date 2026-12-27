@@ -1,4 +1,4 @@
-import { Sources, ask, post, put, remove } from "./api.js";
+import { Sources, askAnew, post, put, remove } from "./api.js";
 import { button, element, exactField, outcome, tellFailure } from "./dom.js";
 import { say } from "./language.js";
 import type { Frame } from "./shell.js";
@@ -50,15 +50,10 @@ export function showHidden(frame: Frame): void {
     return form;
   }
 
+  const askHidden = askAnew<Sources>("/api/sources", signal);
   async function load(): Promise<void> {
-    let listed: Sources;
-    try {
-      listed = await ask<Sources>("/api/sources", signal);
-    } catch {
-      // The reader has left before an answer came.
-      return;
-    }
-    if (signal.aborted) return;
+    const listed = await askHidden();
+    if (listed === null) return;
     shorts.checked = listed.shorts;
     rules.replaceChildren(
       ...listed.hide_rules.map((rule) => {

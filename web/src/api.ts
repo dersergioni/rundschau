@@ -231,6 +231,21 @@ export async function untilAnswered<T>(attempt: () => Promise<T>, signal?: Abort
  */
 export const ask = <T>(path: string, signal?: AbortSignal) =>
   untilAnswered(() => call<T>("GET", path, undefined, signal), signal);
+
+/**
+ * Asks for what a view shows at first and after every change. It gives null
+ * when the reader has left, and when it has been asked again meanwhile: the
+ * answer may be older than the last change.
+ */
+export function askAnew<T>(path: string, signal: AbortSignal): () => Promise<T | null> {
+  let asked = 0;
+  return async () => {
+    const turn = ++asked;
+    const answer = await ask<T>(path, signal).catch(() => null);
+    return signal.aborted || turn < asked ? null : answer;
+  };
+}
+
 export const post = <T = void>(path: string, body?: unknown, within?: number) =>
   call<T>("POST", path, body, undefined, within);
 export const patch = (path: string, body: unknown) => call<void>("PATCH", path, body);
