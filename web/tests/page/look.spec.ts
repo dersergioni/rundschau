@@ -289,6 +289,36 @@ test("a list with pictures has a small one at the end of each row, and a row wit
   await expect(row("Photo story 3").locator(".media a")).toHaveAttribute("href", "https://example.org/3");
 });
 
+test("a row of the list with pictures has two lines of the description, and none on a phone", async ({
+  page,
+  reader,
+}) => {
+  const story = reader.source("Photo story");
+  reader.entries(story, 1);
+  reader.pictures(story);
+  reader.described(story, ", with more words than two lines of a row have room for".repeat(9));
+  const news = reader.source("News");
+  reader.entries(news, 1);
+  reader.described(news);
+  reader.entries(reader.source("Talk"), 1);
+  await page.goto(reader.url);
+  await giveLook(page, "list with pictures");
+  const about = page.locator(".about");
+  await expect(about).toHaveCount(2);
+  const row = (headline: string) => page.locator(".card").filter({ hasText: headline });
+  const box = async (headline: string, part: string) => (await row(headline).locator(part).boundingBox())!;
+  for (const [width, height] of SCREENS) {
+    await page.setViewportSize({ width, height });
+    const name = `${width}x${height}`;
+    await expect(about.filter({ visible: true }), name).toHaveCount(width < 730 ? 0 : 2);
+    if (width < 730) continue;
+    const [long, short] = [await box("Photo story 1", ".about"), await box("News 1", ".about")];
+    expect([long.height, short.height], name).toEqual([42, 22]);
+    expect(long.x + long.width, name).toBeLessThanOrEqual((await box("Photo story 1", ".media")).x - 12);
+    expect((await box("News 1", ".meta")).y, name).toBeGreaterThanOrEqual(short.y + short.height);
+  }
+});
+
 test("a timeline shows tiles with pictures when the reader chooses so", async ({ page, reader }) => {
   const photo = reader.folder("Photo");
   const story = reader.source("Photo story", photo);

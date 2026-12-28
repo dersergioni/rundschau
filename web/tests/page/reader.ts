@@ -34,8 +34,8 @@ export type Reader = {
   shorts(source: number): void;
   /** Gives each entry of a source a discussion elsewhere, at "https://example.net/discussion/<n>". */
   discussed(source: number): void;
-  /** Gives each entry of a source a description, "About <headline>". */
-  described(source: number): void;
+  /** Gives each entry of a source a description, "About <headline>" and what is to follow it. */
+  described(source: number, more?: string): void;
   /** Gives each entry of a source a picture that the server keeps already. */
   pictures(source: number): void;
   /** Makes the fetching of a source fail since so many hours, with the error. */
@@ -177,10 +177,10 @@ export const test = base.extend<{ reader: Reader }>({
            WHERE feed_id = (SELECT feed_id FROM source WHERE id = ?)`,
         ).run(source);
       },
-      described(source) {
+      described(source, more = "") {
         db.prepare(
-          "UPDATE entry SET description = 'About ' || headline WHERE feed_id = (SELECT feed_id FROM source WHERE id = ?)",
-        ).run(source);
+          "UPDATE entry SET description = 'About ' || headline || ? WHERE feed_id = (SELECT feed_id FROM source WHERE id = ?)",
+        ).run(more, source);
       },
       pictures(source) {
         const ofSource = "feed_id = (SELECT feed_id FROM source WHERE id = ?)";

@@ -55,12 +55,12 @@ const DOT = "\u00a0· ";
  * link to the timeline of that source, its time, a link to its discussion
  * when it has one, the tags of its source, and its bookmark. Once the reader
  * has opened its article it is fainter and says "watched" in its upper left
- * corner, where a short video says "short". In the look
- * "compact" it is a row, and in the look "small" one with its picture at the
- * end. A row that turns out to have no picture gives the room to its text and
- * tells so with the event "bare". In the look "pictures" the entry is a tile,
- * with its picture or its description above the headline. `tag` is the one
- * that narrows the list.
+ * corner, where a short video says "short". In the look "compact" it is a row,
+ * and in the look "small" one with the beginning of its description under the
+ * headline and its picture at the end. A row that turns out to have no picture
+ * gives the room to its text and tells so with the event "bare". In the look
+ * "pictures" the entry is a tile, with its picture or its description above
+ * the headline. `tag` is the one that narrows the list.
  */
 export function cardRow(card: Card, look: Look, tag: string | null = null): HTMLLIElement {
   const tile = look === "pictures";
@@ -131,13 +131,13 @@ export function cardRow(card: Card, look: Look, tag: string | null = null): HTML
   } else {
     const base = element("div", "base");
     base.append(meta, bookmark);
+    const about = card.description ? [element("p", "about", card.description)] : [];
     if (tile) {
-      const about = card.description ? [element("p", "about", card.description)] : [];
       const place = media(card, () => place.replaceChildren(...about));
       if (!card.picture) place.append(...about);
       row.append(place, headline, base);
     } else {
-      text.append(headline);
+      text.append(headline, ...about);
       row.append(text, base);
       if (card.picture) {
         const place = media(card, () => {

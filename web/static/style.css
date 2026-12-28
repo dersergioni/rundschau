@@ -1279,14 +1279,30 @@ select {
 }
 
 /*
- * The look with small pictures: the headline, under it the source and the
- * bookmark, and the picture at the end of both. Without one, the text has
- * the whole row.
+ * The look with small pictures: the headline, under it the beginning of the
+ * description, then the source and the bookmark, and the picture at the end
+ * of them all. Without one, the text has the whole row.
  */
 .card.small {
   grid-template: "text media" 1fr "base media" auto / minmax(0, 1fr) auto;
   gap: 8px 0;
   padding: 12px 0;
+}
+
+.small .about {
+  padding: 2px 0 0;
+  -webkit-line-clamp: 2;
+}
+
+.small.opened .about {
+  color: var(--line);
+}
+
+/* On a phone the headline alone is as high as the picture. */
+@media (max-width: 729.98px) {
+  .small .about {
+    display: none;
+  }
 }
 
 .small .base {
@@ -1408,7 +1424,7 @@ select {
   -webkit-line-clamp: 5;
 }
 
-/* The description of an entry without a picture, in the place of the picture. */
+/* The description of an entry, on a tile without a picture in the place of the picture. */
 .about {
   display: -webkit-box;
   margin: 0;
