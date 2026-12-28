@@ -56,6 +56,7 @@ export const RU = {
   "Give every list this look": "Такой вид для всех списков",
   Bookmark: "Закладка",
   watched: "просмотрено",
+  short: "короткое",
   "Remove watched": "Убрать просмотренные",
   "No bookmarks": "Закладок нет",
 

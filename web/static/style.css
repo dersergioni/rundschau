@@ -1236,6 +1236,11 @@ select {
   white-space: nowrap;
 }
 
+/* A tag goes on to the next line as a whole, and breaks only when a line cannot hold it. */
+.tag {
+  display: inline-block;
+}
+
 /* Links that stand in every row, so the line under them is fainter than their words. */
 .meta a,
 .name,
@@ -1361,14 +1366,23 @@ select {
 }
 
 /*
- * The word beside the fainter look of an entry whose article the reader has
- * opened. A row has it before its headline. A tile has it in the corner of
- * its picture, above the faded picture, which the browser would otherwise
- * draw over it, and a press goes through it to the picture.
+ * The words that tell a watched entry and a short video. A row has them
+ * before its headline. A tile has them in the corner of its picture, above a
+ * faded picture, which the browser would otherwise draw over them, and a
+ * press goes through them to the picture.
  */
-.watched {
+.labels {
+  display: flex;
   float: left;
+  gap: 8px;
   margin: 1px 8px 0 0;
+}
+
+.labels:empty {
+  display: none;
+}
+
+.labels span {
   padding: 0 6px;
   font-size: 12px;
   line-height: 20px;
@@ -1377,16 +1391,19 @@ select {
   border-radius: 4px;
 }
 
-.pictures .watched {
+.pictures .labels {
   position: absolute;
   z-index: 1;
   margin: 8px;
-  background: var(--bg);
   pointer-events: none;
 }
 
-/* A description in the place of the picture makes room for the word. */
-.card.opened .about {
+.pictures .labels span {
+  background: var(--bg);
+}
+
+/* A description in the place of the picture makes room for the words. */
+.labels:not(:empty) + .media .about {
   padding-top: 36px;
   -webkit-line-clamp: 5;
 }

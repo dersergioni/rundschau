@@ -3,7 +3,7 @@ import { cardRow } from "./card.js";
 import { button, element, tellWaiting } from "./dom.js";
 import { say } from "./language.js";
 import { lookOf, redraw } from "./looks.js";
-import { kept } from "./router.js";
+import { kept, withTag } from "./router.js";
 import type { Frame } from "./shell.js";
 import { inTurn } from "./turn.js";
 
@@ -14,12 +14,13 @@ export type BookmarksView = {
 };
 
 /**
- * Shows the bookmarked entries, the last bookmarked first. They are asked
+ * Shows the bookmarked entries, only those with the tag when one narrows
+ * them, the last bookmarked first. They are asked
  * for after a bookmark that is still on its way to the server. A button in
  * the bar takes away the bookmarks of the watched entries at once, and
  * "Undo" in its place puts them back until another press or another view.
  */
-export function showBookmarks(frame: Frame): BookmarksView {
+export function showBookmarks(tag: string | null, frame: Frame): BookmarksView {
   const { main, tools, signal } = frame;
   // Until the bookmarks have come, there is nothing to draw anew.
   let relook = () => {};
@@ -30,14 +31,14 @@ export function showBookmarks(frame: Frame): BookmarksView {
     if (signal.aborted) return;
     let cards: Card[];
     try {
-      cards = await ask<Card[]>("/api/bookmarks", signal);
+      cards = await ask<Card[]>(withTag("/api/bookmarks", tag), signal);
     } catch {
       // The reader has left before an answer came.
       return;
     }
     told();
     if (signal.aborted) return;
-    const inLook = () => cards.map((card) => ({ card, row: cardRow(card, lookOf("bookmarks")) }));
+    const inLook = () => cards.map((card) => ({ card, row: cardRow(card, lookOf("bookmarks"), tag) }));
     let rows = inLook();
     // The entries that the button has taken out of the list, and the bookmarks of its last press.
     const gone = new Set<number>();
@@ -47,7 +48,7 @@ export function showBookmarks(frame: Frame): BookmarksView {
     const list = element("ol", "cards bookmarks");
     const clear = button(say("Remove watched"), () =>
       change(clear, undo, async () => {
-        taken = await remove<Bookmark[]>("/api/bookmarks/opened");
+        taken = await remove<Bookmark[]>(withTag("/api/bookmarks/opened", tag));
         for (const { id } of taken) gone.add(id);
       }),
     );

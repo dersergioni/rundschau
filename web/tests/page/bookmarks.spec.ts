@@ -45,11 +45,11 @@ test("an entry that is discussed elsewhere has a link to the discussion", async 
   reader.discussed(lobsters);
   await page.goto(reader.url);
   const card = (headline: string) => page.locator(".card").filter({ hasText: headline });
-  await expect(card("News 1").locator(".meta")).toHaveText(/^News · [^·]+$/);
+  await expect(card("News 1").locator(".meta")).toHaveText(/^News\s· [^·]+$/);
   await expect(card("News 1").locator(".discussion")).toHaveCount(0);
 
   const comments = card("Lobsters 2").getByRole("link", { name: "comments" });
-  await expect(card("Lobsters 2").locator(".meta")).toHaveText(/^Lobsters · [^·]+ · comments$/);
+  await expect(card("Lobsters 2").locator(".meta")).toHaveText(/^Lobsters\s· [^·]+\s· comments$/);
   await expect(comments).toHaveAttribute("href", "https://example.net/discussion/2");
   await expect(comments).toHaveAttribute("target", "_blank");
   await expect(card("Lobsters 2").locator(".headline")).toHaveAttribute("href", "https://example.org/2");
@@ -58,6 +58,41 @@ test("an entry that is discussed elsewhere has a link to the discussion", async 
   await card("Lobsters 2").getByRole("button", { name: "Bookmark" }).click();
   await page.getByRole("link", { name: "Bookmarks" }).click();
   await expect(card("Lobsters 2").getByRole("link", { name: "comments" })).toBeVisible();
+});
+
+test("a card names the tags of its source, and a short video says so", async ({ page, reader }) => {
+  const clip = reader.source("Clip");
+  reader.entries(clip, 1);
+  reader.tag(clip, "YouTube");
+  reader.tag(clip, "German");
+  reader.shorts(clip);
+  reader.entries(reader.source("News"), 1);
+  await page.context().route("https://www.youtube.com/**", (route) => route.fulfill({ body: "" }));
+  await page.goto(`${reader.url}/sources/hidden`);
+  const shown = page.waitForResponse((r) => r.url().endsWith("/api/shorts") && r.ok());
+  await page.getByRole("checkbox", { name: "Show YouTube Shorts in the timelines" }).check();
+  await shown;
+  await page.goto(reader.url);
+  const card = (headline: string) => page.locator(".card").filter({ hasText: headline });
+  for (const look of ["list", "list with pictures", "tiles"] as const) {
+    await giveLook(page, look);
+    await expect(card("Clip 1").locator(".meta")).toHaveText(/^Clip\s· [^·]+\s· #German #YouTube$/);
+    await expect(card("Clip 1").locator(".labels")).toHaveText("short");
+    await expect(card("News 1").locator(".meta")).toHaveText(/^News\s· [^·]+$/);
+    await expect(card("News 1").locator(".labels")).toBeHidden();
+  }
+
+  // Once it is watched it says both, in the bookmarks as well.
+  await card("Clip 1").getByRole("button", { name: "Bookmark" }).click();
+  const opened = page.waitForResponse((r) => r.url().endsWith("/opened") && r.ok());
+  const popup = page.waitForEvent("popup");
+  await card("Clip 1").locator(".headline").click();
+  await (await popup).close();
+  await opened;
+  await expect(card("Clip 1").locator(".labels span")).toHaveText(["watched", "short"]);
+  await page.getByRole("link", { name: "Bookmarks" }).click();
+  await expect(card("Clip 1").locator(".labels span")).toHaveText(["watched", "short"]);
+  await expect(card("Clip 1").locator(".meta")).toHaveText(/#German #YouTube$/);
 });
 
 test("an entry whose article the reader has opened is fainter on its cards", async ({ page, reader }) => {

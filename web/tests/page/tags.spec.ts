@@ -93,6 +93,68 @@ test("a tag leaves in the folders the sources that carry it, and stays from sour
   await expect(headlines(page).first()).toHaveText("Clip 1");
 });
 
+test("a tag narrows the bookmarks, and goes with the reader to them and back", async ({ page, reader }) => {
+  const music = reader.folder("Music");
+  const [clip, album] = [reader.source("Clip", music), reader.source("Album", music)];
+  // More than a screen of them, so that they wait unseen.
+  for (const source of [clip, album]) reader.entries(source, 40);
+  reader.tag(clip, "YouTube");
+  reader.tag(album, "German");
+  await page.context().route("https://example.org/**", (route) => route.fulfill({ body: "" }));
+  const card = (headline: string) => page.locator(".card").filter({ has: page.getByRole("link", { name: headline, exact: true }) });
+  const bookmarks = page.locator("#bookmarks a");
+
+  await page.goto(reader.url);
+  for (const headline of ["Clip 1", "Clip 2", "Album 1"]) {
+    await card(headline).getByRole("button", { name: "Bookmark" }).click();
+  }
+  await tags(page).filter({ hasText: "YouTube" }).click();
+  await expect(headlines(page)).toHaveCount(40);
+  await bookmarks.click();
+  await expect(page).toHaveURL(`${reader.url}/bookmarks?tag=YouTube`);
+  await expect(page.locator("#title")).toHaveText("Bookmarks · YouTube");
+  await expect(page).toHaveTitle("Bookmarks · YouTube - rundschau");
+  await expect(bookmarks).toHaveAttribute("aria-current", "page");
+  await expect(headlines(page)).toHaveText(["Clip 2", "Clip 1"]);
+
+  // The numbers tell what waits in the timelines: the folder keeps the tag, and the tags themselves lead to no timeline here.
+  await expect(tags(page)).toHaveText(["German", "YouTube"]);
+  await expect(tags(page).last()).toHaveAttribute("aria-current", "true");
+  await expect(folder(page, "Music").locator(".count")).toHaveText("40");
+
+  // The button takes away the watched ones of the list on the screen.
+  for (const headline of ["Clip 1", "Album 1"]) {
+    if (headline === "Album 1") await tags(page).first().click();
+    const opened = page.waitForResponse((r) => r.url().endsWith("/opened") && r.ok());
+    const popup = page.waitForEvent("popup");
+    await card(headline).locator(".headline").click();
+    await (await popup).close();
+    await opened;
+  }
+  await expect(page).toHaveURL(`${reader.url}/bookmarks?tag=German`);
+  await button(page, "Remove watched").click();
+  await expect(page.locator(".end")).toHaveText("No bookmarks");
+  await tags(page).first().click();
+  await expect(page).toHaveURL(`${reader.url}/bookmarks`);
+  await expect(page.locator("#title")).toHaveText("Bookmarks");
+  await expect(headlines(page)).toHaveText(["Clip 2", "Clip 1"]);
+
+  // A key presses a tag as in a timeline, and a folder and a source keep it.
+  await page.keyboard.press("Shift+T");
+  await expect(page).toHaveURL(`${reader.url}/bookmarks?tag=YouTube`);
+  await folder(page, "Music").click();
+  await expect(page).toHaveURL(`${reader.url}/folder/${music}?tag=YouTube`);
+  await expect(tags(page).filter({ hasText: "YouTube" }).locator(".count")).toHaveText("40");
+  await page.goBack();
+  await card("Clip 2").locator(".source").click();
+  await expect(page).toHaveURL(`${reader.url}/source/${clip}?tag=YouTube`);
+
+  // A tag that no source carries any more stops narrowing the bookmarks.
+  await page.goto(`${reader.url}/bookmarks?tag=Gone`);
+  await expect(page).toHaveURL(`${reader.url}/bookmarks`);
+  await expect(headlines(page)).toHaveText(["Clip 2", "Clip 1"]);
+});
+
 test("a source gets its tags and loses them in the list of sources", async ({ page, reader }) => {
   reader.tag(reader.source("Lecture"), "YouTube");
   reader.source("Clip");

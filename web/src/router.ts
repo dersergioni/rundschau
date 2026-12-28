@@ -10,12 +10,13 @@ export const ALL: Scope = { folder: null, tag: null, source: null };
 
 /**
  * A view of the page. Each has an address of its own. The query of the
- * address of a timeline has the tag that narrows it, and the words that the
- * reader seeks in it, none when empty.
+ * address of a timeline or of the bookmarks has the tag that narrows them,
+ * and that of a timeline the words that the reader seeks in it, none when
+ * empty.
  */
 export type Route =
   | ({ view: "timeline"; sought: string } & Scope)
-  | { view: "bookmarks" }
+  | { view: "bookmarks"; tag: string | null }
   | { view: "sources" }
   | { view: "hidden" }
   | { view: "account" };
@@ -25,7 +26,7 @@ export function parse(path: string, query = ""): Route | null {
   const asked = new URLSearchParams(query);
   const [tag, sought] = [asked.get("tag") || null, asked.get("q") ?? ""];
   if (path === "/") return { view: "timeline", ...ALL, tag, sought };
-  if (path === "/bookmarks") return { view: "bookmarks" };
+  if (path === "/bookmarks") return { view: "bookmarks", tag };
   if (path === "/sources") return { view: "sources" };
   if (path === "/sources/hidden") return { view: "hidden" };
   if (path === "/account") return { view: "account" };
@@ -43,6 +44,13 @@ export function timelineAt({ folder, tag, source }: Scope, sought = ""): string 
   if (sought) query.push(`q=${encodeURIComponent(sought)}`);
   return query.length > 0 ? `${path}?${query.join("&")}` : path;
 }
+
+/** The tag that narrows the view, if one does. */
+export const tagOf = (route: Route | null) => (route !== null && "tag" in route ? route.tag : null);
+
+/** The address of the bookmarks, or of a call about them, with the tag that narrows them. */
+export const withTag = (path: string, tag: string | null) =>
+  tag === null ? path : `${path}?tag=${encodeURIComponent(tag)}`;
 
 /** The address of the timeline of a source, which keeps the tag that narrows the timeline before it. */
 export const sourceAt = (source: number, tag: string | null = null) => timelineAt({ ...ALL, source, tag });

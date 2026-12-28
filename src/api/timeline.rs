@@ -360,10 +360,20 @@ pub async fn search(
 
 // Bookmarks
 
-pub async fn bookmarks(State(app): Shared, me: Session) -> Reply<Vec<Card>> {
+/// The tag that narrows the list of bookmarks, if one does.
+#[derive(Deserialize)]
+pub struct Narrowed {
+    tag: Option<String>,
+}
+
+pub async fn bookmarks(
+    State(app): Shared,
+    me: Session,
+    Query(narrowed): Query<Narrowed>,
+) -> Reply<Vec<Card>> {
     let bookmarks = app
         .store
-        .run(move |store| store.bookmarks(me.reader))
+        .run(move |store| store.bookmarks(me.reader, narrowed.tag.as_deref()))
         .await?;
     Ok(Json(bookmarks))
 }
@@ -385,10 +395,14 @@ pub async fn unbookmark(State(app): Shared, me: Session, Path(id): Path<i64>) ->
 
 /// Takes away the bookmarks of the entries whose articles the reader has
 /// opened, and gives them, for the page to put back on "Undo".
-pub async fn unbookmark_opened(State(app): Shared, me: Session) -> Reply<Vec<Bookmark>> {
+pub async fn unbookmark_opened(
+    State(app): Shared,
+    me: Session,
+    Query(narrowed): Query<Narrowed>,
+) -> Reply<Vec<Bookmark>> {
     let taken = app
         .store
-        .run(move |store| store.unbookmark_opened(me.reader))
+        .run(move |store| store.unbookmark_opened(me.reader, narrowed.tag.as_deref()))
         .await?;
     Ok(Json(taken))
 }
@@ -488,6 +502,18 @@ mod tests {
         call(Method::PUT, entry("bookmark"), Value::Null).await;
         call(Method::PUT, entry("opened"), Value::Null).await;
         let bookmarks = format!("{api}/api/bookmarks");
+
+        // The source has no such tag, so its bookmark is out of the narrowed list.
+        let narrowed = format!("{bookmarks}?tag=News");
+        assert_eq!(
+            call(Method::GET, narrowed, Value::Null).await.json,
+            json!([])
+        );
+        let none = format!("{bookmarks}/opened?tag=News");
+        assert_eq!(
+            call(Method::DELETE, none, Value::Null).await.json,
+            json!([])
+        );
 
         let taken = call(Method::DELETE, format!("{bookmarks}/opened"), Value::Null).await;
         assert_eq!(taken.status, 200);

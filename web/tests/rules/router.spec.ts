@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { ALL, follow, parse, queryOf, timelineAt } from "../../src/router.js";
+import { ALL, follow, parse, queryOf, timelineAt, withTag } from "../../src/router.js";
 import { when } from "../../src/time.js";
 
 test("each view has an address", () => {
@@ -25,7 +25,10 @@ test("each view has an address", () => {
   expect(timelineAt({ ...bbc, tag: "News" })).toBe("/source/7?tag=News");
   expect(timelineAt(bbc, "sun")).toBe("/source/7?q=sun");
   expect(queryOf(bbc)).toBe("source=7");
-  expect(parse("/bookmarks")).toEqual({ view: "bookmarks" });
+  expect(parse("/bookmarks")).toEqual({ view: "bookmarks", tag: null });
+  expect(parse("/bookmarks", "?tag=Fish%20%26%20Chips")).toEqual({ view: "bookmarks", tag: "Fish & Chips" });
+  expect(withTag("/bookmarks", "Fish & Chips")).toBe("/bookmarks?tag=Fish%20%26%20Chips");
+  expect(withTag("/bookmarks", null)).toBe("/bookmarks");
   expect(parse("/sources")).toEqual({ view: "sources" });
   for (const path of ["/search", "/folder/", "/folder/x", "/folder/1/2", "/source/", "/sources/", "/other"]) {
     expect(parse(path), path).toBeNull();

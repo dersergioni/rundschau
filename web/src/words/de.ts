@@ -55,6 +55,7 @@ export const DE: Record<Phrase, string> = {
   "Give every list this look": "Diese Ansicht für alle Listen übernehmen",
   Bookmark: "Lesezeichen",
   watched: "angesehen",
+  short: "kurz",
   "Remove watched": "Angesehene entfernen",
   "No bookmarks": "Keine Lesezeichen",
 

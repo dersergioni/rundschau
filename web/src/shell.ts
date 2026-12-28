@@ -10,7 +10,7 @@ import { startKeys } from "./keys.js";
 import { say } from "./language.js";
 import { keepLooksOf, startLooks } from "./looks.js";
 import { startPanel } from "./panel.js";
-import { ALL, Route, start, timelineAt } from "./router.js";
+import { ALL, Route, start, tagOf, timelineAt, withTag } from "./router.js";
 import { startSearch } from "./search.js";
 import { showSources } from "./sources.js";
 import { showTags } from "./tags.js";
@@ -138,14 +138,16 @@ export function startShell(): void {
 
   const recount = startUnseen(
     document.body,
-    () => (route?.view === "timeline" ? route : ALL),
+    () => (route?.view === "timeline" ? route : { ...ALL, tag: tagOf(route) }),
     (left) => timeline?.counted(left),
   );
   const folderColumn = startFolders(part("folders"), reloadFolders);
 
   function draw(): void {
-    folderColumn.show(folders, sources, route?.view === "timeline" ? route.tag : null);
+    const tag = tagOf(route);
+    folderColumn.show(folders, sources, tag);
     showTags(part("tags"), tags, route);
+    side.querySelector<HTMLAnchorElement>("#bookmarks a")!.href = withTag("/bookmarks", tag);
     // What the timelines hide is a page of the sources.
     const at = route?.view === "hidden" ? "/sources" : location.pathname;
     for (const a of side.querySelectorAll<HTMLAnchorElement>("#bookmarks a, .foot a")) {
@@ -158,11 +160,12 @@ export function startShell(): void {
       const shown = route;
       if (shown.source !== null) name = sources.find((s) => s.id === shown.source)?.title ?? "";
       else name = shown.folder === null ? say("All") : (folders.find((f) => f.id === shown.folder)?.name ?? "");
-      if (name && shown.tag !== null && shown.source === null) name += ` · ${shown.tag}`;
     } else if (route)
       name = { sources: say("Sources"), hidden: say("Sources"), bookmarks: say("Bookmarks"), account: say("Account") }[
         route.view
       ];
+    // A source shows all that it has, whatever the tag.
+    if (name && tag !== null && !(route?.view === "timeline" && route.source !== null)) name += ` · ${tag}`;
     part("title").textContent = name;
     part("here").textContent = name;
     if (route?.view === "timeline") {
@@ -188,7 +191,9 @@ export function startShell(): void {
     // A folder or a source that is gone gives its place to the common
     // timeline, and a tag that no source carries any more, or that the source
     // on the screen does not, stops narrowing.
-    if (route?.view !== "timeline" || folders.length === 0) return;
+    if (folders.length === 0) return;
+    if (route?.view === "bookmarks" && route.tag !== null && !tags.includes(route.tag)) go.replace("/bookmarks");
+    if (route?.view !== "timeline") return;
     const shown = route;
     const source = sources.find((s) => s.id === shown.source);
     const there = {
@@ -230,7 +235,7 @@ export function startShell(): void {
     if (to === null) main.append(element("p", "end", say("No such page")));
     else if (to.view === "sources") foldersChanged = showSources(frame);
     else if (to.view === "hidden") showHidden(frame);
-    else if (to.view === "bookmarks") bookmarks = showBookmarks(frame);
+    else if (to.view === "bookmarks") bookmarks = showBookmarks(to.tag, frame);
     else if (to.view === "account") showAccount(frame);
     else if (to.sought) {
       found = showFound(to, frame);

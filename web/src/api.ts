@@ -24,6 +24,10 @@ export type Card = {
   picture: boolean;
   /** Where the entry is discussed, when that is elsewhere than on the page of the article. */
   discussion: string | null;
+  /** Whether the entry is a short video. */
+  short: boolean;
+  /** The tags of the source, in the order of their names. A removed source has none. */
+  tags: string[];
 };
 
 /** A bookmark that was taken away, with its time in Unix seconds, to be put back. */

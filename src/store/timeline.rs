@@ -50,6 +50,10 @@ pub struct Card {
     pub picture: bool,
     /// Where the entry is discussed, when that is elsewhere than on the page of the article.
     pub discussion: Option<String>,
+    /// Whether the entry is a short video.
+    pub short: bool,
+    /// The tags of the source, in the order of their names. A removed source has none.
+    pub tags: Vec<String>,
 }
 
 /// A bookmark of the reader: the entry and the time it was bookmarked.
@@ -80,21 +84,26 @@ pub struct UnseenCounts {
 /// which SQLite promises only where `AS` gives it. `IS TRUE` makes `unseen`
 /// false, not NULL, for an entry outside the timeline. `picture` is true
 /// when `Store::picture` has somewhere to get one.
-const CARD_COLUMNS: &str = "e.id AS id,
-    e.headline AS headline,
-    e.link AS link,
-    s.title AS source,
-    CASE WHEN s.removed = 0 THEN s.id END AS source_id,
-    e.time AS time,
-    t.seen AS place,
-    (t.seen IS NULL AND t.hidden = 0) IS TRUE AS unseen,
-    b.at IS NOT NULL AS bookmarked,
-    o.entry_id IS NOT NULL AS opened,
-    e.description AS description,
-    ((e.picture IS NOT NULL AND e.picture IS NOT e.picture_failed)
-        OR e.page_picture IS NOT NULL
-        OR (e.page_asked = 0 AND e.link IS NOT NULL)) AS picture,
-    e.discussion_link AS discussion";
+fn card_columns() -> String {
+    format!(
+        "e.id AS id,
+         e.headline AS headline,
+         e.link AS link,
+         s.title AS source,
+         CASE WHEN s.removed = 0 THEN s.id END AS source_id,
+         e.time AS time,
+         t.seen AS place,
+         (t.seen IS NULL AND t.hidden = 0) IS TRUE AS unseen,
+         b.at IS NOT NULL AS bookmarked,
+         o.entry_id IS NOT NULL AS opened,
+         e.description AS description,
+         ((e.picture IS NOT NULL AND e.picture IS NOT e.picture_failed)
+             OR e.page_picture IS NOT NULL
+             OR (e.page_asked = 0 AND e.link IS NOT NULL)) AS picture,
+         e.discussion_link AS discussion,
+         {SHORT} AS short"
+    )
+}
 
 /// The rows of the timelines, each with its entry and the reader's source of it.
 const FROM_TIMELINE: &str = "FROM timeline t
@@ -109,6 +118,11 @@ const WHERE_SHOWN: &str = "WHERE t.reader_id = :reader AND t.hidden = 0";
 const IN_VIEW: &str = "AND (:folder IS NULL OR s.folder_id = :folder)
     AND (:tag IS NULL OR EXISTS (SELECT 1 FROM source_tag WHERE source_id = s.id AND tag = :tag))
     AND (:source IS NULL OR s.id = :source)";
+
+/// Whether the source `s` carries the tag that narrows the bookmarks, if one
+/// does. A removed source carries none.
+const HAS_TAG: &str = "(:tag IS NULL OR (s.removed = 0
+    AND EXISTS (SELECT 1 FROM source_tag WHERE source_id = s.id AND tag = :tag)))";
 
 /// Leaves out of the common timeline without a tag the sources `s` of the
 /// folders that the reader keeps out of it. The search finds them there.
@@ -214,8 +228,9 @@ fn hidden_on_arrival() -> String {
 
 /// The cards of a view. `which` adds which of them, and in what order.
 fn cards_in_view(which: &str) -> String {
+    let columns = card_columns();
     format!(
-        "SELECT {CARD_COLUMNS}
+        "SELECT {columns}
          {FROM_TIMELINE}
          LEFT JOIN bookmark b ON b.reader_id = t.reader_id AND b.entry_id = t.entry_id
          LEFT JOIN opened o ON o.reader_id = t.reader_id AND o.entry_id = t.entry_id
@@ -271,6 +286,7 @@ impl Store {
         );
         let before = before.unwrap_or(i64::MAX);
         let cards = self.cards(
+            reader,
             &sql,
             named_params! {
                 ":reader": reader,
@@ -297,6 +313,7 @@ impl Store {
         let sql = cards_in_view(UNSEEN_AFTER);
         let (time, id) = after;
         let cards = self.cards(
+            reader,
             &sql,
             named_params! {
                 ":reader": reader,
@@ -376,6 +393,7 @@ impl Store {
              ORDER BY t.time, t.entry_id",
         );
         self.cards(
+            reader,
             &sql,
             named_params! {
                 ":reader": reader,
@@ -389,15 +407,17 @@ impl Store {
         )
     }
 
-    fn cards(&self, sql: &str, params: impl rusqlite::Params) -> Result<Vec<Card>> {
+    fn cards(&self, reader: i64, sql: &str, params: impl rusqlite::Params) -> Result<Vec<Card>> {
+        let tags = tags_by_source(&self.conn, reader)?;
         let mut query = self.conn.prepare_cached(sql)?;
         let rows = query.query_map(params, |row| {
+            let source: Option<i64> = row.get("source_id")?;
             Ok(Card {
                 id: row.get("id")?,
                 headline: row.get("headline")?,
                 link: row.get("link")?,
                 source: row.get("source")?,
-                source_id: row.get("source_id")?,
+                source_id: source,
                 time: row.get("time")?,
                 place: row.get("place")?,
                 unseen: row.get("unseen")?,
@@ -406,6 +426,11 @@ impl Store {
                 description: row.get("description")?,
                 picture: row.get("picture")?,
                 discussion: row.get("discussion")?,
+                short: row.get("short")?,
+                tags: source
+                    .and_then(|id| tags.get(&id))
+                    .cloned()
+                    .unwrap_or_default(),
             })
         })?;
         let cards: Vec<Card> = rows.collect::<rusqlite::Result<_>>()?;
@@ -596,14 +621,19 @@ impl Store {
     }
 
     /// Takes away the bookmarks of the entries whose articles the reader has
-    /// opened, and gives them, so that they can be put back.
-    pub fn unbookmark_opened(&mut self, reader: i64) -> Result<Vec<Bookmark>> {
-        let mut taken = self.conn.prepare(
+    /// opened, only those with the tag when one is named, and gives them, so
+    /// that they can be put back.
+    pub fn unbookmark_opened(&mut self, reader: i64, tag: Option<&str>) -> Result<Vec<Bookmark>> {
+        let mut taken = self.conn.prepare(&format!(
             "DELETE FROM bookmark
-             WHERE reader_id = ?1 AND entry_id IN (SELECT entry_id FROM opened WHERE reader_id = ?1)
-             RETURNING entry_id, at",
-        )?;
-        let taken = taken.query_map([reader], |row| {
+             WHERE reader_id = :reader
+               AND entry_id IN (SELECT entry_id FROM opened WHERE reader_id = :reader)
+               AND EXISTS (SELECT 1 FROM entry e
+                           JOIN source s ON s.reader_id = :reader AND s.feed_id = e.feed_id
+                           WHERE e.id = bookmark.entry_id AND {HAS_TAG})
+             RETURNING entry_id, at"
+        ))?;
+        let taken = taken.query_map(named_params! {":reader": reader, ":tag": tag}, |row| {
             Ok(Bookmark {
                 id: row.get(0)?,
                 at: row.get(1)?,
@@ -612,20 +642,21 @@ impl Store {
         Ok(taken.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The bookmarked entries, the last bookmarked first. An entry stays
-    /// here when its source is removed.
-    pub fn bookmarks(&self, reader: i64) -> Result<Vec<Card>> {
+    /// The bookmarked entries, only those with the tag when one is named, the
+    /// last bookmarked first. An entry stays here when its source is removed.
+    pub fn bookmarks(&self, reader: i64, tag: Option<&str>) -> Result<Vec<Card>> {
+        let columns = card_columns();
         let sql = format!(
-            "SELECT {CARD_COLUMNS}
+            "SELECT {columns}
              FROM bookmark b
              JOIN entry e ON e.id = b.entry_id
              JOIN source s ON s.reader_id = b.reader_id AND s.feed_id = e.feed_id
              LEFT JOIN timeline t ON t.reader_id = b.reader_id AND t.entry_id = b.entry_id
              LEFT JOIN opened o ON o.reader_id = b.reader_id AND o.entry_id = b.entry_id
-             WHERE b.reader_id = :reader
+             WHERE b.reader_id = :reader AND {HAS_TAG}
              ORDER BY b.at DESC, b.entry_id DESC"
         );
-        self.cards(&sql, named_params! {":reader": reader})
+        self.cards(reader, &sql, named_params! {":reader": reader, ":tag": tag})
     }
 
     // Search
@@ -643,11 +674,12 @@ impl Store {
         past: bool,
         before: Option<(i64, i64)>,
     ) -> Result<(Vec<Card>, bool)> {
+        let columns = card_columns();
         let twin = found_twin();
         // A copy is never found, and an entry outside the timeline only when no
         // twin stands for it.
         let sql = format!(
-            "SELECT {CARD_COLUMNS}
+            "SELECT {columns}
              FROM headline_index
              JOIN entry e ON e.id = headline_index.rowid
              JOIN source s ON s.reader_id = :reader AND s.feed_id = e.feed_id
@@ -664,6 +696,7 @@ impl Store {
         );
         let (time, id) = before.unwrap_or((i64::MAX, i64::MAX));
         let cards = self.cards(
+            reader,
             &sql,
             named_params! {
                 ":reader": reader,
@@ -1217,7 +1250,7 @@ mod tests {
         s.bookmark(ME, 3, NOW).unwrap();
         s.bookmark(ME, 1, NOW + 1).unwrap();
         s.bookmark(ME, 3, NOW + 2).unwrap();
-        assert_eq!(headlines(&s.bookmarks(ME).unwrap()), ["a1", "a3"]);
+        assert_eq!(headlines(&s.bookmarks(ME, None).unwrap()), ["a1", "a3"]);
         assert!(matches!(s.bookmark(ME, 9, NOW), Err(Error::NotFound)));
 
         let shown = s.unseen(ME, ALL, (0, 0)).unwrap().0;
@@ -1228,7 +1261,7 @@ mod tests {
         // A bookmark outlives its source.
         s.remove_source(ME, 1).unwrap();
         s.unbookmark(ME, 1).unwrap();
-        assert_eq!(headlines(&s.bookmarks(ME).unwrap()), ["a3"]);
+        assert_eq!(headlines(&s.bookmarks(ME, None).unwrap()), ["a3"]);
         // Another device may have taken it away already.
         s.unbookmark(ME, 1).unwrap();
     }
@@ -1245,11 +1278,54 @@ mod tests {
             [false, true, false]
         );
         s.bookmark(ME, 2, NOW).unwrap();
-        assert_eq!(opened(&s.bookmarks(ME).unwrap()), [true]);
+        assert_eq!(opened(&s.bookmarks(ME, None).unwrap()), [true]);
         assert_eq!(
             opened(&s.search(ME, ALL, "a2", true, None).unwrap().0),
             [true]
         );
+    }
+
+    #[test]
+    fn a_tag_narrows_the_bookmarks_to_the_sources_that_carry_it() {
+        let mut s = store();
+        let f = feed(vec![
+            entry("b1", Some(NOW - HOUR)),
+            entry("b2", Some(NOW - HOUR)),
+        ]);
+        add(&mut s, "https://example.org/b", None, &f, NOW).unwrap();
+        s.tag_source(ME, 2, "Video", true).unwrap();
+        s.tag_source(ME, 2, "German", true).unwrap();
+        let (b1, b2) = (id(&s, "b1"), id(&s, "b2"));
+        for (id, at) in [(1, NOW), (b1, NOW + 1), (b2, NOW + 2)] {
+            s.bookmark(ME, id, at).unwrap();
+        }
+        let video = Some("Video");
+        let listed = s.bookmarks(ME, None).unwrap();
+        assert_eq!(headlines(&listed), ["b2", "b1", "a1"]);
+        assert_eq!(listed[0].tags, ["German", "Video"]);
+        assert!(listed[2].tags.is_empty());
+        assert_eq!(headlines(&s.bookmarks(ME, video).unwrap()), ["b2", "b1"]);
+        assert!(s.bookmarks(ME, Some("News")).unwrap().is_empty());
+
+        // The bookmarks that the tag leaves out keep their places.
+        s.mark_opened(ME, 1).unwrap();
+        s.mark_opened(ME, b1).unwrap();
+        let taken = s.unbookmark_opened(ME, video).unwrap();
+        assert_eq!(
+            taken,
+            [Bookmark {
+                id: b1,
+                at: NOW + 1
+            }]
+        );
+        assert_eq!(headlines(&s.bookmarks(ME, None).unwrap()), ["b2", "a1"]);
+
+        // A removed source has no tags.
+        s.remove_source(ME, 2).unwrap();
+        assert!(s.bookmarks(ME, video).unwrap().is_empty());
+        let listed = s.bookmarks(ME, None).unwrap();
+        assert_eq!(headlines(&listed), ["b2", "a1"]);
+        assert!(listed[0].tags.is_empty());
     }
 
     #[test]
@@ -1260,12 +1336,12 @@ mod tests {
         }
         s.mark_opened(ME, 1).unwrap();
         s.mark_opened(ME, 3).unwrap();
-        let mut taken = s.unbookmark_opened(ME).unwrap();
+        let mut taken = s.unbookmark_opened(ME, None).unwrap();
         taken.sort_by_key(|b| b.id);
         let had = |id, at| Bookmark { id, at };
         assert_eq!(taken, [had(1, NOW), had(3, NOW + 2)]);
-        assert_eq!(headlines(&s.bookmarks(ME).unwrap()), ["a2"]);
-        assert!(s.unbookmark_opened(ME).unwrap().is_empty());
+        assert_eq!(headlines(&s.bookmarks(ME, None).unwrap()), ["a2"]);
+        assert!(s.unbookmark_opened(ME, None).unwrap().is_empty());
 
         // An entry that the reader cannot reach keeps the others from coming back.
         let foreign = [had(1, NOW), had(9, NOW)];
@@ -1273,9 +1349,12 @@ mod tests {
             s.put_back_bookmarks(ME, &foreign),
             Err(Error::NotFound)
         ));
-        assert_eq!(headlines(&s.bookmarks(ME).unwrap()), ["a2"]);
+        assert_eq!(headlines(&s.bookmarks(ME, None).unwrap()), ["a2"]);
         s.put_back_bookmarks(ME, &taken).unwrap();
-        assert_eq!(headlines(&s.bookmarks(ME).unwrap()), ["a3", "a2", "a1"]);
+        assert_eq!(
+            headlines(&s.bookmarks(ME, None).unwrap()),
+            ["a3", "a2", "a1"]
+        );
     }
 
     #[test]

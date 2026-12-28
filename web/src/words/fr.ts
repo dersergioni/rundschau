@@ -55,6 +55,7 @@ export const FR: Record<Phrase, string> = {
   "Give every list this look": "Appliquer cet affichage à toutes les listes",
   Bookmark: "Favori",
   watched: "vu",
+  short: "court",
   "Remove watched": "Retirer les vus",
   "No bookmarks": "Aucun favori",
 

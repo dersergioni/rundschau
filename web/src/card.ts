@@ -47,11 +47,15 @@ function media(card: Card, missing: () => void): HTMLElement {
   return media;
 }
 
+/** What stands between two parts of a line. A line that breaks there ends with the dot. */
+const DOT = "\u00a0· ";
+
 /**
  * An entry in a list: its headline as a link to the article, its source as a
  * link to the timeline of that source, its time, a link to its discussion
- * when it has one, and its bookmark. Once the reader has opened its article
- * it is fainter and says "watched" in its upper left corner. In the look
+ * when it has one, the tags of its source, and its bookmark. Once the reader
+ * has opened its article it is fainter and says "watched" in its upper left
+ * corner, where a short video says "short". In the look
  * "compact" it is a row, and in the look "small" one with its picture at the
  * end. A row that turns out to have no picture gives the room to its text and
  * tells so with the event "bare". In the look "pictures" the entry is a tile,
@@ -63,7 +67,8 @@ export function cardRow(card: Card, look: Look, tag: string | null = null): HTML
   const row = element("li", look === "compact" ? "card" : `card ${look}`);
   // The text of a row stands in a place of its own. A tile holds it itself.
   const text = tile ? row : element("div");
-  const watched = element("span", "watched", say("watched"));
+  const labels = element("div", "labels");
+  const [watched, short] = [say("watched"), say("short")].map((word) => element("span", "", word));
   const headline = element(card.link ? "a" : "span", "headline", card.headline);
   if (headline instanceof HTMLAnchorElement) outside(headline, card.link!);
   const time = element("time", "", when(card.time));
@@ -71,16 +76,16 @@ export function cardRow(card: Card, look: Look, tag: string | null = null): HTML
   const source = element(card.source_id === null ? "span" : "a", "source", card.source);
   if (source instanceof HTMLAnchorElement) source.href = sourceAt(card.source_id!, tag);
   const meta = element("p", "meta");
-  meta.append(source, " · ", time);
+  meta.append(source, DOT, time);
   if (card.discussion) {
     const discussion = element("a", "discussion", say("comments"));
     outside(discussion, card.discussion);
-    meta.append(" · ", discussion);
+    meta.append(DOT, discussion);
   }
+  card.tags.forEach((tag, i) => meta.append(i === 0 ? DOT : " ", element("span", "tag", `#${tag}`)));
   const showOpened = () => {
     row.classList.toggle("opened", card.opened);
-    if (card.opened) text.prepend(watched);
-    else watched.remove();
+    labels.replaceChildren(...(card.opened ? [watched] : []), ...(card.short ? [short] : []));
   };
   // The headline and the picture open the article, with a click or the middle button.
   const opening = (event: MouseEvent) => {
@@ -143,6 +148,7 @@ export function cardRow(card: Card, look: Look, tag: string | null = null): HTML
       }
     }
   }
+  text.prepend(labels);
   showOpened();
   return row;
 }

@@ -17,6 +17,8 @@ function card(id: number, place: number | null = null): Card {
     description: "",
     picture: false,
     discussion: null,
+    short: false,
+    tags: [],
   };
 }
 

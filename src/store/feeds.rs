@@ -130,7 +130,7 @@ impl Store {
 
     /// Where to get the picture of an entry that the reader has a source
     /// for: at the address that its feed gives, unless it has failed, else
-    /// at the one that the page of its article names. `CARD_COLUMNS` in the
+    /// at the one that the page of its article names. `card_columns` in the
     /// timelines tells a card the same.
     pub fn picture(&self, reader: i64, id: i64) -> Result<Picture> {
         let found: Option<(Option<String>, Option<String>)> = self

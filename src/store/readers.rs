@@ -676,8 +676,8 @@ mod tests {
         assert!(unseen_of(&s, ME).is_empty());
 
         s.bookmark(GUEST, id(&s, "a4"), later).unwrap();
-        assert_eq!(headlines(&s.bookmarks(GUEST).unwrap()), ["a4"]);
-        assert!(s.bookmarks(ME).unwrap().is_empty());
+        assert_eq!(headlines(&s.bookmarks(GUEST, None).unwrap()), ["a4"]);
+        assert!(s.bookmarks(ME, None).unwrap().is_empty());
 
         // The guest drops the source, and the feed is asked on for the other reader.
         s.remove_source(GUEST, 2).unwrap();
