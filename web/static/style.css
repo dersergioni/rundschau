@@ -371,6 +371,11 @@ select {
   margin-right: -10px;
 }
 
+/* The ground of the button keeps apart from the ground of the page on the screen. */
+.group:has(.main) {
+  margin-bottom: 8px;
+}
+
 #folders .common {
   margin-bottom: 2px;
 }
@@ -1596,6 +1601,11 @@ select {
 /* The link that the owner has made, with the button that copies it. */
 .account section div > p {
   margin-top: 16px;
+}
+
+.account section p + .add,
+.door form + .told {
+  margin-top: 8px;
 }
 
 .add {
